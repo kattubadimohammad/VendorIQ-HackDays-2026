@@ -1,44 +1,68 @@
 # VendorIQ — Hackathon Submission Checklist
 
-## Repository and documentation
-- [x] Public GitHub repository created.
-- [x] Application source, tests, and requirements committed to main.
-- [x] Local secrets, databases, generated RFQs, and local storage excluded by .gitignore.
-- [ ] Add final pitch deck to the repository or submission portal.
-- [ ] Confirm README setup instructions on a clean environment.
-- [ ] Add a demo video or screenshots if accepted by the hackathon.
+**Release candidate reviewed:** `0b805fff494bf6025a00135b01d27bcace584296` on `fix/qa-remediation-2026-11-25`.
 
-## Quality assurance
-- [x] Phase 13 release preparation was reported complete in the project development log.
-- [x] Local full test suite passed: 231 tests (user-reported run on 25 Nov 2026; 44.72 seconds).\n- [x] GitHub Actions test workflow passed for commit 038f0b03 (25 Nov 2026).
-- [ ] Verify Phase 14 UX tests and all dashboard views in a browser.
-- [ ] Verify a clean first-run experience with an isolated database (Phase 13 QA previously reported successful; repeat on current commit).
-- [ ] Verify upload size/type validation and unsupported file handling.
-- [ ] Verify RFQ and quotation workflows using synthetic data.
-- [ ] Confirm no secrets or private data are present in the public repository.
+## Repository and release governance
 
-## Demonstration
-- [ ] Prepare a clean demo database with synthetic records (runbook and quotation scenario are documented; supplier bootstrap is still pending).
-- [ ] Rehearse docs/DEMO_SCRIPT.md and docs/DEMO_RUNBOOK.md in a browser.
-- [ ] Show evidence provenance and candidate status.
-- [ ] Show that technical compliance is non-compensable.
-- [ ] Show that missing landed-cost inputs are disclosed.
-- [ ] Show the human approval gate.
-- [ ] Avoid claiming supplier approval or certification without independent proof.
+- [x] Public GitHub repository exists.
+- [x] Application source, tests, requirements, and project documentation are committed.
+- [x] Local secrets, databases, generated RFQs, and local storage are excluded from Git.
+- [x] Phase 14 UI polish is integrated into the QA remediation branch.
+- [x] Main branch remains unchanged; release candidate has not been merged.
+- [ ] Review and approve Draft PR #1 before any merge to `main`.
 
-## Deployment
-- [ ] Check current free-tier limits and terms before choosing a host.
-- [ ] Confirm the app can run with offline fallback and no paid API.
-- [ ] Configure secrets through the host's secret manager, never in Git.
+## Automated quality assurance
+
+- [x] Full automated test suite on the integrated release candidate: 237 passed, 0 failed, 0 skipped (reported local run).
+- [x] GitHub Actions checks for the integrated commit completed successfully.
+- [x] Streamlit AppTest smoke check: all 9 dashboard views rendered in OFFLINE mode against an isolated QA database (reported local run).
+- [x] Streamlit HTTP health probe: health endpoint and dashboard returned HTTP 200 (reported local run).
+- [x] Production database SHA-256 matched the approved baseline; SQLite integrity check returned `ok`; no foreign-key violations (reported local audit).
+- [ ] Complete a human product-acceptance walkthrough of all five core capabilities on the integrated release candidate.
+- [ ] Recheck PDF/XLSX upload validation, extraction review, and unsupported file handling in the browser.
+- [ ] Confirm the end-to-end RFQ and quotation workflows using synthetic data.
+- [ ] Review any acceptance-test defects and rerun relevant tests after approved fixes.
+- [ ] Perform a final public-repository scan for secrets and private data.
+
+## Demo preparation
+
+- [x] Synthetic demo seeder is present at `scripts/seed_demo.py`.
+- [x] Synthetic quotation scenario reference sheet is present at `demo_data/quotation_scenario.csv`.
+- [x] Demo data limitations and synthetic-only labeling are documented.
+- [x] Demo walkthrough and runbook are documented.
+- [ ] Run the seeder locally against a new isolated database.
+- [ ] Rehearse the demo in a browser and verify every displayed value.
+- [ ] Capture clean screenshots of the actual running application.
+- [ ] Record and review the demo video.
+- [ ] Ensure no credentials, private files, or confidential data appear in screenshots/video.
+- [ ] Confirm that unknown freight, taxes, duties, and other landed-cost components are never represented as confirmed zero values.
+
+## Documentation and presentation
+
+- [x] Problem statement documented.
+- [x] Architecture overview documented.
+- [x] Demo script documented.
+- [x] Demo runbook documented.
+- [ ] Verify README instructions from a clean environment.
+- [ ] Prepare final pitch deck or presentation if required by the participant portal.
+- [ ] Prepare final project description, key features, impact, and limitations for the submission form.
+
+## Deployment (only if required or useful)
+
+- [ ] Confirm whether a deployed URL is required by the official submission rules.
+- [ ] Check current free-tier limits and terms before selecting a host.
+- [ ] If deployed, configure secrets through the host's secret manager, never in Git.
 - [ ] Configure persistent storage for SQLite or use an appropriate managed database.
 - [ ] Test restart/redeploy behavior and data persistence.
 - [ ] Record a live URL only after successful deployment and smoke testing.
 
 ## Final submission
-- [ ] Verify official Homingo submission requirements and deadline in the participant portal.
-- [ ] Submit the repository URL.
-- [ ] Submit a deployed demo URL if required and available.
-- [ ] Submit pitch deck/demo video if required.
-- [ ] Save submission confirmation.
 
-A checked item means the action has been completed based on the current project record. Pending items must not be represented as complete.
+- [ ] Verify the official Homingo submission requirements and deadline in the participant portal.
+- [ ] Submit the repository URL.
+- [ ] Submit a deployed demo URL only if required and successfully tested.
+- [ ] Submit pitch deck/demo video if required.
+- [ ] Review all claims for accuracy; do not claim supplier verification, production readiness, or automated procurement execution.
+- [ ] Save the submission confirmation.
+
+A checked item means there is supporting project evidence or a reported verification result. Pending items must not be represented as complete.
