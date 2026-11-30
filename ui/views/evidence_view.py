@@ -76,7 +76,7 @@ def render_evidence_view(
         with col_m1:
             st.metric("Total Evaluated Suppliers", f"{total_supp} Profiles", "100% Live Crustdata")
         with col_m2:
-            st.metric("Avg Evidence Completeness", f"{avg_completeness:.1f}%", "7 Categories Evaluated")
+            st.metric("Avg Evidence Population", f"{avg_completeness:.1f}%", "Categories with any recorded claim")
         with col_m3:
             st.metric("Verified Evidence Rate", "0.0%", "Basic Directory Tier (No Fake Certs)")
         with col_m4:
@@ -154,7 +154,7 @@ def render_evidence_view(
         st.markdown("#### 📈 Evidence Completeness & Lineage Breakdown")
         col_k1, col_k2, col_k3, col_k4, col_k5 = st.columns(5)
         with col_k1:
-            st.metric("Completeness Score", f"{kpis['completeness_percentage']:.1f}%", f"{7 - kpis['missing_count']}/7 Populated")
+            st.metric("Information Population", f"{kpis['completeness_percentage']:.1f}%", f"{7 - kpis['missing_count']}/7 have a recorded claim")
         with col_k2:
             st.metric("Verified Evidence", f"{kpis['verified_count']}/7", "0% (Truth-in-Evidence)")
         with col_k3:
@@ -162,7 +162,7 @@ def render_evidence_view(
         with col_k4:
             st.metric("Unverified Claims", f"{kpis['unverified_count']}/7", "Review Required")
         with col_k5:
-            st.metric("Missing Evidence Gaps", f"{kpis['missing_count']}/7", "Documentary Need")
+            st.metric("No-Information Gaps", f"{kpis['missing_count']}/7", "No claim or data recorded")
 
         st.info(f"🛡️ **Integrity Risk Assessment**: {kpis['risk_summary']}")
 
@@ -189,7 +189,7 @@ def render_evidence_view(
 
         # Missing Evidence Checklist
         st.markdown("#### 📋 Actionable Missing Evidence Checklist & Contracting Prerequisites")
-        st.caption("Specific documentary proof required before issuing purchase orders or commercial contracts.")
+        st.caption("This checklist includes MISSING, UNVERIFIED, and SELF-REPORTED categories. A populated claim is not the same as verified evidence; documentary proof is required before commercial commitment.")
 
         checklist_items = evidence_service.get_missing_evidence_checklist(evidence_records)
         if checklist_items:
