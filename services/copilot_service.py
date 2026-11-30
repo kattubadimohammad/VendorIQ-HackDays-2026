@@ -370,14 +370,20 @@ class AISourcingCopilot:
             f"TOTAL EVALUATED CANDIDATES IN SQLITE: {len(suppliers)}",
             "\nCANDIDATE SUPPLIERS & DETERMINISTIC SCORES:",
         ]
-        eval_map = {e.supplier_id: e for e in evaluations}
-        for idx, s in enumerate(suppliers[:8], 1):
-            e = eval_map.get(s.supplier_id)
-            score_str = f"{e.total_score:.1f}" if e else "N/A"
-            desc_snippet = (s.description[:100] + "...") if s.description else "No description"
+        supplier_map = {s.supplier_id: s for s in suppliers}
+        ranked_evaluations = sorted(
+            evaluations,
+            key=lambda evaluation: (-evaluation.total_score, evaluation.company_name),
+        )
+        for idx, evaluation in enumerate(ranked_evaluations, 1):
+            supplier = supplier_map.get(evaluation.supplier_id)
+            if supplier is None:
+                continue
+            desc_snippet = (supplier.description[:100] + "...") if supplier.description else "No description"
             lines.append(
-                f"- #{idx} {s.company_name} (Domain: {s.domain}, Headcount: {s.employee_range or 'N/A'}, "
-                f"Score: {score_str}/100): {desc_snippet}"
+                f"- #{idx} {supplier.company_name} (Domain: {supplier.domain}, "
+                f"Headcount: {supplier.employee_range or 'N/A'}, "
+                f"Score: {evaluation.total_score:.1f}/100): {desc_snippet}"
             )
 
         audit_report = self.auditor.audit_records(suppliers)
