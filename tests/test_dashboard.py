@@ -259,25 +259,25 @@ class TestLiveDashboardIntegration:
         assert app_mode_display in ("ONLINE", "OFFLINE")
         assert app.get_service() is not None
 
-    def test_browser_copilot_brief_save_flow_integration(self):
+    def test_browser_copilot_brief_save_flow_integration(self, tmp_path, monkeypatch):
         """
-        Integration test verifying the exact application save path used by the browser:
-        - Uses app.get_service() (same entrypoint and database path as Streamlit).
-        - Verifies that repeated/identical browser submissions reuse BRIEF-DCD8044A.
-        - Verifies that different sourcing requirements create separate briefs.
-        - Verifies that repeated submissions never create duplicate records.
-        - Verifies that the application and tests use the intended database path.
+        Verify the browser's Copilot brief-save flow using the application's
+        real service entrypoint and a fresh isolated database.
+
+        The test owns all of its data and does not depend on a private,
+        pre-populated local SQLite snapshot being present in CI.
         """
         import app
         from core.models import ExtractedSourcingRequirements
-        from db.connection import get_default_db_path
+        from db.connection import get_default_db_path, init_db
 
-        # Verify that the configured database exists.
-        configured_db_path = get_default_db_path()
-        if not os.path.exists(configured_db_path):
-            pytest.skip(f"Configured database not found: {configured_db_path}")
+        # Give this integration test a clean database, independent of local files.
+        isolated_db_path = str(tmp_path / "copilot_brief_flow.sqlite")
+        monkeypatch.setenv("VENDORIQ_DB_PATH", isolated_db_path)
+        init_db(db_path=isolated_db_path)
 
         service = app.get_service()
+        configured_db_path = get_default_db_path()
 
         # 1. Verify application database path resolution
         resolved_db_path = service.repository.db_path or get_default_db_path()
@@ -286,12 +286,9 @@ class TestLiveDashboardIntegration:
         assert os.path.normcase(os.path.abspath(resolved_db_path)) == (
             os.path.normcase(os.path.abspath(configured_db_path))
         )
+        assert service.get_all_briefs() == []
 
-        # 2. Verify canonical BRIEF-DCD8044A exists
-        canonical = service.get_brief("BRIEF-DCD8044A")
-        assert canonical is not None
-
-        # 3. Simulate browser natural language extraction and submission
+        # 2. Simulate browser natural language extraction and submission
         prompt = (
             "I need sustainable flexible packaging manufacturers in India. "
             "Suppliers should have at least 200 employees, experience with barrier films, "
@@ -317,7 +314,8 @@ class TestLiveDashboardIntegration:
 
         new_brief1 = updated.to_sourcing_brief()
         saved1 = service.create_brief(new_brief1)
-        assert saved1.brief_id == "BRIEF-DCD8044A", f"Expected BRIEF-DCD8044A, got {saved1.brief_id}"
+        assert saved1.brief_id
+        assert service.get_brief(saved1.brief_id) is not None
 
         # 4. Simulate a second submission where max_size defaults to 2000
         updated_2000 = ExtractedSourcingRequirements(
@@ -333,13 +331,13 @@ class TestLiveDashboardIntegration:
         )
         new_brief2 = updated_2000.to_sourcing_brief()
         saved2 = service.create_brief(new_brief2)
-        assert saved2.brief_id == "BRIEF-DCD8044A", f"Expected BRIEF-DCD8044A, got {saved2.brief_id}"
+        assert saved2.brief_id == saved1.brief_id, "Repeated equivalent submission should reuse the first saved brief"
 
         # 5. Verify database still contains exactly one Flexible Packaging brief
         all_briefs = service.get_all_briefs()
         flex_briefs = [b for b in all_briefs if "Flexible Packaging" in b.title]
         assert len(flex_briefs) == 1
-        assert flex_briefs[0].brief_id == "BRIEF-DCD8044A"
+        assert flex_briefs[0].brief_id == saved1.brief_id
 
         # 6. Verify genuinely different brief creates a separate record
         diff_crit = SourcingCriteria(
