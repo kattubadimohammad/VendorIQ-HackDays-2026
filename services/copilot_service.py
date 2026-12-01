@@ -446,6 +446,56 @@ class AISourcingCopilot:
             "",
         ]
 
+        # Handle explicit multi-supplier comparisons before broad topic keywords.
+        comparison_intent = any(term in q_lower for term in ("compare", "comparison", "strongest sourcing fit", "which supplier"))
+        normalized_query = re.sub(r"[^a-z0-9]+", " ", q_lower).strip()
+        named_suppliers = [
+            supplier for supplier in suppliers
+            if re.sub(r"[^a-z0-9]+", " ", supplier.company_name.lower()).strip() in normalized_query
+        ]
+        if comparison_intent and len(named_suppliers) >= 2:
+            audit_report = self.auditor.audit_records(named_suppliers)
+            flagged_by_id = {item["supplier_id"]: item for item in audit_report.flagged_suppliers_for_review}
+            rank_by_id = {evaluation.supplier_id: rank for rank, evaluation in enumerate(ranked, 1)}
+            evaluation_by_id = {evaluation.supplier_id: evaluation for evaluation in ranked}
+            lines.append("**Named supplier comparison — deterministic screening only**")
+            for supplier in named_suppliers:
+                evaluation = evaluation_by_id.get(supplier.supplier_id)
+                if evaluation:
+                    lines.append(f"\n**{supplier.company_name}** — Rank #{rank_by_id[supplier.supplier_id]}, score {evaluation.total_score:.1f}/100")
+                else:
+                    lines.append(f"\n**{supplier.company_name}** — No evaluation score recorded for this brief")
+                lines.append(f"- Directory domain: `{supplier.domain}` (not independently verified)")
+                if supplier.supplier_id in flagged_by_id:
+                    flag = flagged_by_id[supplier.supplier_id]
+                    lines.append(f"- Domain review: **FLAGGED** — {flag['reason']}")
+                else:
+                    lines.append("- Domain review: no mismatch flag in the current audit; this is not proof of domain ownership")
+                lines.append(f"- Reported employee range: {supplier.employee_range or 'not recorded'} (not verified production capacity)")
+                if supplier.certifications:
+                    cert_text = "; ".join(
+                        f"{cert.name} ({'verified' if cert.is_verified else 'unverified claim'})"
+                        for cert in supplier.certifications
+                    )
+                    lines.append(f"- Profile-listed certifications: {cert_text}")
+                else:
+                    lines.append("- Profile-listed certifications: none recorded")
+                evidence = self.repository.list_evidence_for_supplier(supplier.supplier_id)
+                for category, label in (
+                    ("Sustainability certifications", "Sustainability certification evidence"),
+                    ("Barrier film experience", "Barrier-film evidence"),
+                ):
+                    records = [record for record in evidence if record.category.value == category]
+                    if not records:
+                        lines.append(f"- {label}: no evidence record found")
+                    else:
+                        for record in records:
+                            claim = record.claim or "No claim text recorded"
+                            lines.append(f"- {label}: {record.status.value} — {claim}")
+            lines.append("\nThe highest score among the named suppliers is the strongest deterministic screening fit for this brief; it is not a verified supplier recommendation or award decision.")
+            lines.append("Missing evidence means no supporting record is available here; it does not prove the supplier lacks the capability or certification. Verify certificates, technical test reports, legal identity and facility details before any commercial decision.")
+            return "\n".join(lines)
+
         if any(term in q_lower for term in ("sustain", "green", "bio", "compost", "recycl")):
             keywords = ("sustain", "green", "bio", "compost", "recycl", "water-soluble")
             matches = [
