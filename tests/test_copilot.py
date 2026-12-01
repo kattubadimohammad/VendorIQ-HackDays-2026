@@ -13,6 +13,7 @@ Validates:
 import json
 import pytest
 import os
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from core.models import (
@@ -442,3 +443,62 @@ class TestCopilotDomainAttributionIntegrity:
         # Assert database isolation: evidence source reflects temp db, never production db
         assert os.path.basename(temp_db_path) in resp.evidence_sources[0]
         assert "vendoriq.sqlite" not in resp.evidence_sources[0]
+
+
+class TestGroundedCopilotContextRanking:
+    """Regression tests for compact, correctly ranked Gemini context."""
+
+    def test_context_sorts_scores_tiebreaks_by_company_and_limits_to_eight(self, sample_brief):
+        copilot = AISourcingCopilot(client=None)
+        copilot.auditor = MagicMock()
+        copilot.auditor.audit_records.return_value.flagged_suppliers_for_review = []
+
+        suppliers = [
+            SimpleNamespace(
+                supplier_id=f"SUPP_{i}",
+                company_name=name,
+                domain=f"{name.lower()}.example",
+                employee_range="51-200",
+                description=f"{name} supplier profile",
+            )
+            for i, name in enumerate(
+                ["Zulu Packaging", "Alpha Packaging", "Bravo Packaging", "Charlie Packaging",
+                 "Delta Packaging", "Echo Packaging", "Foxtrot Packaging", "Golf Packaging",
+                 "Hotel Packaging", "India Packaging"]
+            )
+        ]
+        scores_by_id = {
+            "SUPP_0": 99.0,
+            "SUPP_1": 99.0,
+            "SUPP_2": 98.0,
+            "SUPP_3": 97.0,
+            "SUPP_4": 96.0,
+            "SUPP_5": 95.0,
+            "SUPP_6": 94.0,
+            "SUPP_7": 93.0,
+            "SUPP_8": 92.0,
+            "SUPP_9": 91.0,
+        }
+        evaluations = [
+            SimpleNamespace(
+                supplier_id=supplier.supplier_id,
+                company_name=supplier.company_name,
+                total_score=scores_by_id[supplier.supplier_id],
+            )
+            for supplier in reversed(suppliers)
+        ]
+
+        context = copilot._build_grounded_context(sample_brief, suppliers, evaluations)
+        candidate_lines = [
+            line for line in context.splitlines()
+            if line.startswith("- #")
+        ]
+
+        assert len(candidate_lines) == 8
+        assert candidate_lines[0].startswith("- #1 Alpha Packaging")
+        assert "Score: 99.0/100" in candidate_lines[0]
+        assert candidate_lines[1].startswith("- #2 Zulu Packaging")
+        assert "Score: 99.0/100" in candidate_lines[1]
+        assert all(f"- #{rank} " in candidate_lines[rank - 1] for rank in range(1, 9))
+        assert "Hotel Packaging" not in context
+        assert "India Packaging" not in context
