@@ -497,19 +497,73 @@ class AISourcingCopilot:
             return "\n".join(lines)
 
         if any(term in q_lower for term in ("sustain", "green", "bio", "compost", "recycl")):
-            keywords = ("sustain", "green", "bio", "compost", "recycl", "water-soluble")
-            matches = [
-                s for s in suppliers
-                if any(word in (s.description or "").lower() for word in keywords)
-            ]
-            lines.append("**Supplier descriptions mentioning sustainability-related terms**")
-            if matches:
-                for supplier in matches:
-                    snippet = supplier.description or "No description recorded."
-                    lines.append(f"- **{supplier.company_name}:** {snippet} (directory description; not independently verified)")
-            else:
-                lines.append("- No matching sustainability-related description was found in the available supplier records.")
-            lines.append("No sustainability certification should be treated as verified unless a current third-party certificate is recorded in the evidence register.")
+            sustainability_category = "Sustainability certifications"
+            description_keywords = (
+                "sustain", "green", "bio", "compost", "recycl", "water-soluble"
+            )
+
+            lines.append("**Sustainability evidence register review**")
+            lines.append(
+                "The status below comes from the supplier's recorded VendorIQ evidence "
+                "register. A directory description or supplier claim is not independent proof."
+            )
+
+            for supplier in suppliers:
+                lines.append(f"\n**{supplier.company_name}**")
+                evidence_records = self.repository.list_evidence_for_supplier(
+                    supplier.supplier_id
+                )
+                sustainability_records = [
+                    record
+                    for record in evidence_records
+                    if getattr(record.category, "value", str(record.category))
+                    == sustainability_category
+                ]
+
+                if not sustainability_records:
+                    lines.append(
+                        "- Sustainability certification evidence: **MISSING** — "
+                        "no evidence record found in the evidence register."
+                    )
+                else:
+                    for record in sustainability_records:
+                        status = getattr(record.status, "value", str(record.status))
+                        claim = record.claim or "No claim text recorded."
+                        lines.append(
+                            f"- Sustainability certification evidence: **{status}** — {claim}"
+                        )
+                        if record.source_name:
+                            lines.append(f"  - Recorded source: {record.source_name}")
+                        if record.source_url:
+                            lines.append(f"  - Source URL: {record.source_url}")
+                        if record.verified_at:
+                            lines.append(
+                                f"  - Recorded verification timestamp: {record.verified_at}"
+                            )
+                        if record.reviewer_notes:
+                            lines.append(f"  - Reviewer notes: {record.reviewer_notes}")
+
+                description = supplier.description or ""
+                if any(keyword in description.lower() for keyword in description_keywords):
+                    lines.append(
+                        f"- Directory description: {description} "
+                        "(directory information; not independently verified)"
+                    )
+
+            lines.append("")
+            lines.append(
+                "**How to interpret the statuses:** VERIFIED means the evidence register "
+                "records the item as verified; check the cited source and document validity. "
+                "SELF_REPORTED means the supplier has made a claim. UNVERIFIED means a claim "
+                "exists but documentary verification is pending. MISSING means no supporting "
+                "record is available; where no record exists, VendorIQ reports that explicitly."
+            )
+            lines.append(
+                "A missing or unverified record does not prove that a supplier lacks the "
+                "certification or capability. Before selection, request the current certificate, "
+                "check its issuer, scope, holder name, validity dates and applicable site, and "
+                "complete buyer review."
+            )
             return "\n".join(lines)
 
         if any(term in q_lower for term in ("domain", "website", "url")) and any(term in q_lower for term in ("mismatch", "risk", "alert", "audit", "flag", "check")):

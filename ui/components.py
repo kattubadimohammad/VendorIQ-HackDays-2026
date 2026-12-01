@@ -38,14 +38,18 @@ def render_header(subtitle: str = "AI-Powered Autonomous Procurement Intelligenc
     )
 
 
+
 def render_trust_disclaimer():
     """Render prominent ethical trust disclaimer banner."""
     st.warning(
-        "**Evidence & Trust Safeguards**: All displayed records are derived from self-reported Crustdata company overviews. "
+        "**Evidence & Trust Safeguards**: Supplier directory information is sourced from company overviews and may contain self-reported claims. "
+        "Evidence-register statuses reflect recorded evidence and reviewer assessments. "
+        "Missing or unverified evidence does not establish that a supplier lacks a capability or certification. "
         "Evaluated suppliers are designated as **EVALUATED CANDIDATES** and are **not verified, certified, or approved**. "
         "Employee headcounts indicate organizational size, not verified production capacity. "
         "Physical manufacturing audits and compliance verification are mandatory prior to RFP award."
     )
+
 
 
 def get_provenance_badge_html(provenance: ProvenanceClassification) -> str:

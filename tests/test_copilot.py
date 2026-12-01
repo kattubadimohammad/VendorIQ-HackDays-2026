@@ -13,6 +13,7 @@ Validates:
 import json
 import pytest
 import os
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -334,19 +335,129 @@ class TestNamedSupplierComparisonFallback:
         assert "not a verified supplier recommendation" in response
         assert "approved" not in response.lower()
 
-    def test_general_sustainability_query_keeps_existing_behavior(self, sample_brief):
-        copilot = AISourcingCopilot(client=None)
-        copilot.auditor = MagicMock()
+    def test_general_sustainability_query_uses_recorded_evidence(
+        self, temp_db_path, sample_brief
+    ):
+        """Verify sustainability answers use evidence-register statuses, not descriptions alone."""
+        repo = VendorIQRepository(db_path=temp_db_path)
+        repo.create_brief(sample_brief)
+
         suppliers = [
-            SimpleNamespace(supplier_id="S1", company_name="Green Films", domain="green.example", description="Sustainable recyclable packaging"),
-            SimpleNamespace(supplier_id="S2", company_name="Plain Films", domain="plain.example", description="Industrial films"),
+            SupplierProfile(
+                supplier_id="SUST_VERIFIED",
+                company_name="Verified Films Ltd",
+                domain="verified.example",
+                description="Sustainable flexible packaging films",
+                headquarters_country="India",
+                employee_range="201-500",
+            ),
+            SupplierProfile(
+                supplier_id="SUST_SELF",
+                company_name="Self Reported Films Ltd",
+                domain="selfreported.example",
+                description="Eco-friendly recyclable packaging",
+                headquarters_country="India",
+                employee_range="51-200",
+            ),
+            SupplierProfile(
+                supplier_id="SUST_UNVERIFIED",
+                company_name="Unverified Films Ltd",
+                domain="unverified.example",
+                description="Sustainable barrier packaging",
+                headquarters_country="India",
+                employee_range="51-200",
+            ),
+            SupplierProfile(
+                supplier_id="SUST_MISSING",
+                company_name="Missing Evidence Films Ltd",
+                domain="missing.example",
+                description="Green packaging products",
+                headquarters_country="India",
+                employee_range="51-200",
+            ),
+            SupplierProfile(
+                supplier_id="SUST_NO_RECORD",
+                company_name="No Record Films Ltd",
+                domain="norecord.example",
+                description="Flexible industrial films",
+                headquarters_country="India",
+                employee_range="51-200",
+            ),
         ]
-        response = copilot._build_deterministic_chat_response(
-            "Show suppliers with sustainability-related descriptions", sample_brief, suppliers, [],
+
+        for supplier in suppliers:
+            repo.create_supplier(supplier)
+
+        repo.create_evidence(
+            SupplierEvidenceRecord(
+                evidence_id="EVID-SUST-VERIFIED",
+                supplier_id="SUST_VERIFIED",
+                category=EvidenceCategory.SUSTAINABILITY_CERTIFICATIONS,
+                claim="ISO 14001 certificate recorded for sustainability management.",
+                status=EvidenceStatus.VERIFIED,
+                source_name="Accredited Certification Registry",
+                source_url="https://example.com/iso-14001-record",
+                verified_at=datetime.now(timezone.utc),
+                reviewer_notes="Documentary certificate record reviewed.",
+            )
         )
-        assert "Supplier descriptions mentioning sustainability-related terms" in response
-        assert "Green Films" in response
-        assert "Plain Films" not in response
+        repo.create_evidence(
+            SupplierEvidenceRecord(
+                evidence_id="EVID-SUST-SELF",
+                supplier_id="SUST_SELF",
+                category=EvidenceCategory.SUSTAINABILITY_CERTIFICATIONS,
+                claim="Supplier reports holding an ISO 14001 certification.",
+                status=EvidenceStatus.SELF_REPORTED,
+                source_name="Supplier directory",
+            )
+        )
+        repo.create_evidence(
+            SupplierEvidenceRecord(
+                evidence_id="EVID-SUST-UNVERIFIED",
+                supplier_id="SUST_UNVERIFIED",
+                category=EvidenceCategory.SUSTAINABILITY_CERTIFICATIONS,
+                claim="Sustainability certification claim requires documentary review.",
+                status=EvidenceStatus.UNVERIFIED,
+                source_name="Supplier directory",
+            )
+        )
+        repo.create_evidence(
+            SupplierEvidenceRecord(
+                evidence_id="EVID-SUST-MISSING",
+                supplier_id="SUST_MISSING",
+                category=EvidenceCategory.SUSTAINABILITY_CERTIFICATIONS,
+                claim="No supporting sustainability certification information recorded.",
+                status=EvidenceStatus.MISSING,
+                source_name="VendorIQ evidence review",
+            )
+        )
+
+        copilot = AISourcingCopilot(repository=repo, client=None)
+        copilot.auditor = MagicMock()
+
+        response = copilot._build_deterministic_chat_response(
+            (
+                "What sustainability evidence should a buyer verify before selecting "
+                "a flexible packaging supplier? Use only available supplier records "
+                "and clearly distinguish missing from unverified evidence."
+            ),
+            sample_brief,
+            suppliers,
+            [],
+        )
+        response_lower = response.lower()
+
+        for supplier in suppliers:
+            assert supplier.company_name in response
+
+        assert "VERIFIED" in response
+        assert "SELF_REPORTED" in response
+        assert "UNVERIFIED" in response
+        assert "MISSING" in response
+        assert "ISO 14001" in response
+        assert "no evidence record found" in response_lower
+        assert "not independently verified" in response_lower
+        assert "does not prove" in response_lower
 
 class TestLiveDatabaseCopilotIntegration:
     """Integration tests running copilot against live records in vendoriq.sqlite."""
