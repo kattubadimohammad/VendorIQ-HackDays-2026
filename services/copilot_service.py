@@ -372,13 +372,11 @@ class AISourcingCopilot:
         ]
         supplier_map = {s.supplier_id: s for s in suppliers}
         ranked_evaluations = sorted(
-            evaluations,
+            (evaluation for evaluation in evaluations if evaluation.supplier_id in supplier_map),
             key=lambda evaluation: (-evaluation.total_score, evaluation.company_name),
-        )
+        )[:8]
         for idx, evaluation in enumerate(ranked_evaluations, 1):
-            supplier = supplier_map.get(evaluation.supplier_id)
-            if supplier is None:
-                continue
+            supplier = supplier_map[evaluation.supplier_id]
             desc_snippet = (supplier.description[:100] + "...") if supplier.description else "No description"
             lines.append(
                 f"- #{idx} {supplier.company_name} (Domain: {supplier.domain}, "
