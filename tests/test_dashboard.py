@@ -268,19 +268,24 @@ class TestLiveDashboardIntegration:
         - Verifies that repeated submissions never create duplicate records.
         - Verifies that the application and tests use the intended database path.
         """
-        if not os.path.exists("vendoriq.sqlite"):
-            pytest.skip("vendoriq.sqlite not found.")
-
         import app
         from core.models import ExtractedSourcingRequirements
         from db.connection import get_default_db_path
 
+        # Verify that the configured database exists.
+        configured_db_path = get_default_db_path()
+        if not os.path.exists(configured_db_path):
+            pytest.skip(f"Configured database not found: {configured_db_path}")
+
         service = app.get_service()
 
-        # 1. Database path resolution verification
+        # 1. Verify application database path resolution
         resolved_db_path = service.repository.db_path or get_default_db_path()
-        assert "vendoriq.sqlite" in resolved_db_path
+
         assert os.path.isabs(resolved_db_path)
+        assert os.path.normcase(os.path.abspath(resolved_db_path)) == (
+            os.path.normcase(os.path.abspath(configured_db_path))
+        )
 
         # 2. Verify canonical BRIEF-DCD8044A exists
         canonical = service.get_brief("BRIEF-DCD8044A")
