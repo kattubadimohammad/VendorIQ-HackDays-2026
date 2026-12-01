@@ -283,6 +283,71 @@ class TestInteractiveChatAssistant:
         assert resp.grounded_record_count == 3
 
 
+class TestNamedSupplierComparisonFallback:
+    """Regression coverage for explicit supplier comparisons in offline mode."""
+
+    def test_comparison_limits_output_to_named_suppliers_and_uses_recorded_evidence(self, temp_db_path, sample_brief):
+        repo = VendorIQRepository(db_path=temp_db_path)
+        repo.create_brief(sample_brief)
+        suppliers = [
+            SupplierProfile(supplier_id="A", company_name="Alpha Films", domain="alpha.example", description="Flexible packaging films", headquarters_country="India", employee_range="201-500"),
+            SupplierProfile(supplier_id="B", company_name="Beta Films", domain="unrelated.example", description="Barrier film supplier", headquarters_country="India", employee_range="51-200"),
+            SupplierProfile(supplier_id="C", company_name="Gamma Films", domain="gamma.example", description="Sustainable packaging", headquarters_country="India", employee_range="201-500"),
+        ]
+        for supplier in suppliers:
+            repo.create_supplier(supplier)
+        engine = SupplierEvaluationEngine(repository=repo)
+        evaluations = engine.evaluate_and_rank_batch(
+            suppliers=suppliers,
+            target_industry="Packaging and Containers Manufacturing",
+            target_country="India",
+            persist_to_db=True,
+            brief_id=sample_brief.brief_id,
+        )
+        repo.create_evidence(SupplierEvidenceRecord(
+            evidence_id="EVID-ALPHA-SUST", supplier_id="A",
+            category=EvidenceCategory.SUSTAINABILITY_CERTIFICATIONS,
+            claim="ISO 14001 certificate claim recorded; documentary review pending",
+            status=EvidenceStatus.UNVERIFIED, source_name="Supplier directory",
+        ))
+        repo.create_evidence(SupplierEvidenceRecord(
+            evidence_id="EVID-ALPHA-BARRIER", supplier_id="A",
+            category=EvidenceCategory.BARRIER_FILM_EXPERIENCE,
+            claim="Barrier film capability stated in directory profile",
+            status=EvidenceStatus.SELF_REPORTED, source_name="Supplier directory",
+        ))
+        copilot = AISourcingCopilot(repository=repo, client=None)
+        copilot.auditor = MagicMock()
+        copilot.auditor.audit_records.return_value.flagged_suppliers_for_review = [
+            {"supplier_id": "B", "company_name": "Beta Films", "domain": "unrelated.example", "reason": "Domain stem does not match company name."}
+        ]
+        response = copilot._build_deterministic_chat_response(
+            "Compare Alpha Films and Beta Films. Which supplier has the strongest sourcing fit? Explain sustainability certifications, barrier film evidence and domain verification risks.",
+            sample_brief, suppliers, evaluations,
+        )
+        assert "Alpha Films" in response and "Beta Films" in response
+        assert "Gamma Films" not in response
+        assert "Rank #" in response and "/100" in response
+        assert "UNVERIFIED" in response and "SELF_REPORTED" in response
+        assert "Domain review: **FLAGGED**" in response
+        assert "no evidence record found" in response.lower()
+        assert "not a verified supplier recommendation" in response
+        assert "approved" not in response.lower()
+
+    def test_general_sustainability_query_keeps_existing_behavior(self, sample_brief):
+        copilot = AISourcingCopilot(client=None)
+        copilot.auditor = MagicMock()
+        suppliers = [
+            SimpleNamespace(supplier_id="S1", company_name="Green Films", domain="green.example", description="Sustainable recyclable packaging"),
+            SimpleNamespace(supplier_id="S2", company_name="Plain Films", domain="plain.example", description="Industrial films"),
+        ]
+        response = copilot._build_deterministic_chat_response(
+            "Show suppliers with sustainability-related descriptions", sample_brief, suppliers, [],
+        )
+        assert "Supplier descriptions mentioning sustainability-related terms" in response
+        assert "Green Films" in response
+        assert "Plain Films" not in response
+
 class TestLiveDatabaseCopilotIntegration:
     """Integration tests running copilot against live records in vendoriq.sqlite."""
 
