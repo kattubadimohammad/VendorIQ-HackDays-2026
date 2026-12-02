@@ -71,7 +71,12 @@ def render_evaluation_view(evaluations: List[SupplierScore]):
                 st.metric("Total Score", f"{total:.2f}/100", f"Weights: 35/25/20/10/10")
 
             with col_comp:
-                st.metric("Data Completeness", f"{sc.data_completeness_percentage:.0f}%", "Profile Health")
+                st.metric("Profile Completeness", f"{sc.data_completeness_percentage:.0f}%", "Available profile fields")
+
+            st.caption(
+                "Profile completeness measures populated supplier-directory fields. It is separate from "
+                "Evidence & Trust completeness, which tracks recorded documentary claims and verification status."
+            )
 
             # 5-factor progress / score strip
             col_f1, col_f2, col_f3, col_f4, col_f5 = st.columns(5)
