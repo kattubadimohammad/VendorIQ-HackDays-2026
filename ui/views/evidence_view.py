@@ -61,7 +61,7 @@ def render_evidence_view(
     # =========================================================================
     with tab_intel:
         st.markdown("### 📊 Multi-Supplier Evidence Coverage Dashboard")
-        st.caption("Verification status and completeness metrics across all 18 live Crustdata supplier profiles.")
+        st.caption(f"Verification status and evidence-population metrics for the {len(suppliers)} supplier records in the active database. Provenance is shown per supplier; synthetic records are not live Crustdata results.")
 
         # Coverage KPI metrics
         cov_matrix = evidence_service.get_multi_supplier_coverage_matrix(suppliers=suppliers)
@@ -72,18 +72,23 @@ def render_evidence_view(
             if total_supp > 0 else 0.0
         )
 
+        category_aggregates = cov_matrix.get("category_aggregates", {})
+        verified_slots = sum(counts.get(EvidenceStatus.VERIFIED.value, 0) for counts in category_aggregates.values())
+        total_evidence_slots = total_supp * len(EvidenceCategory)
+        verified_rate = (verified_slots / total_evidence_slots * 100.0) if total_evidence_slots else 0.0
+
         col_m1, col_m2, col_m3, col_m4 = st.columns(4)
         with col_m1:
-            st.metric("Total Evaluated Suppliers", f"{total_supp} Profiles", "100% Live Crustdata")
+            st.metric("Total Evaluated Suppliers", f"{total_supp} Profiles", "Active database records")
         with col_m2:
             st.metric("Avg Evidence Population", f"{avg_completeness:.1f}%", "Categories with any recorded claim")
         with col_m3:
-            st.metric("Verified Evidence Rate", "0.0%", "Basic Directory Tier (No Fake Certs)")
+            st.metric("Verified Evidence Rate", f"{verified_rate:.1f}%", f"{verified_slots}/{total_evidence_slots} categories verified")
         with col_m4:
             st.metric("Domain Mismatches Flagged", f"{mismatch_count} Suppliers", "Requires Manual Review" if mismatch_count else "Clean")
 
         # Multi-supplier summary table
-        with st.expander("📋 View Complete 18-Supplier Coverage Matrix", expanded=True):
+        with st.expander(f"📋 View Complete {total_supp}-Supplier Coverage Matrix", expanded=True):
             cov_display = []
             for r in cov_matrix["supplier_rows"]:
                 flag_text = "⚠️ REVIEW FLAGGED" if r.get("has_domain_mismatch") else "✅ Aligned"
@@ -256,21 +261,24 @@ def render_evidence_view(
             """
         )
 
-        # 3. Live Crustdata Search Lineage Audit Trail
-        st.markdown("### 🛰️ Live Crustdata API Provenance Trail")
+        # 3. Historical API search record, kept separate from the active local dataset
+        st.markdown("### 🛰️ Historical Crustdata Search Record")
+        st.caption(
+            "The values below describe a historical search event, not the current dashboard session. "
+            "Current supplier records and runtime mode are shown in System & Safety Status."
+        )
 
         metadata_rows = [
-            {"Parameter": "Target Endpoint", "Value": "POST https://api.crustdata.com/company/search"},
-            {"Parameter": "API Version", "Value": "2025-11-01"},
-            {"Parameter": "Authentication Scheme", "Value": "Authorization: Bearer [MASKED cd_***]"},
-            {"Parameter": "Search Query Filters", "Value": "basic_info.industries = 'Packaging and Containers Manufacturing' AND locations.country = 'India'"},
-            {"Parameter": "Approved Live Request Count", "Value": "1 (Strict single request approval executed in Phase 5)"},
-            {"Parameter": "Total Records Returned", "Value": "18 live suppliers"},
-            {"Parameter": "HTTP Status Code", "Value": "200 OK"},
-            {"Parameter": "Actual Credits Consumed", "Value": "0.6 API Credits (Single company search request)"},
-            {"Parameter": "Direct USD Cost", "Value": "0.00 USD (Consumed via included account credits; no direct USD bill)"},
-            {"Parameter": "Dashboard Runtime Mode", "Value": "Local SQLite read mode (vendoriq.sqlite); 0 active API calls"},
-            {"Parameter": "Storage Destination", "Value": "vendoriq.sqlite (Table: supplier_profiles)"},
+            {"Parameter": "Historical Search Endpoint", "Value": "POST https://api.crustdata.com/company/search"},
+            {"Parameter": "Historical API Version", "Value": "2025-11-01"},
+            {"Parameter": "Historical Search Filters", "Value": "Packaging and Containers Manufacturing; India"},
+            {"Parameter": "Historical Request Count", "Value": "1 approved request"},
+            {"Parameter": "Historical Records Returned", "Value": "18 supplier records"},
+            {"Parameter": "Historical HTTP Status", "Value": "200 OK"},
+            {"Parameter": "Historical Credits Consumed", "Value": "0.6 API Credits"},
+            {"Parameter": "Historical Direct USD Cost", "Value": "0.00 USD (included account credits)"},
+            {"Parameter": "Current Evidence Source", "Value": "Active SQLite supplier records and evidence register"},
+            {"Parameter": "Current Network Activity", "Value": "No active API calls from this local read-only dashboard session"},
         ]
 
         st.table(pd.DataFrame(metadata_rows))
