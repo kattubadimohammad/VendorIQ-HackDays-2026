@@ -13,6 +13,8 @@ Validates:
 import json
 import pytest
 import os
+from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from core.models import (
@@ -282,6 +284,181 @@ class TestInteractiveChatAssistant:
         assert resp.grounded_record_count == 3
 
 
+class TestNamedSupplierComparisonFallback:
+    """Regression coverage for explicit supplier comparisons in offline mode."""
+
+    def test_comparison_limits_output_to_named_suppliers_and_uses_recorded_evidence(self, temp_db_path, sample_brief):
+        repo = VendorIQRepository(db_path=temp_db_path)
+        repo.create_brief(sample_brief)
+        suppliers = [
+            SupplierProfile(supplier_id="A", company_name="Alpha Films", domain="alpha.example", description="Flexible packaging films", headquarters_country="India", employee_range="201-500"),
+            SupplierProfile(supplier_id="B", company_name="Beta Films", domain="unrelated.example", description="Barrier film supplier", headquarters_country="India", employee_range="51-200"),
+            SupplierProfile(supplier_id="C", company_name="Gamma Films", domain="gamma.example", description="Sustainable packaging", headquarters_country="India", employee_range="201-500"),
+        ]
+        for supplier in suppliers:
+            repo.create_supplier(supplier)
+        engine = SupplierEvaluationEngine(repository=repo)
+        evaluations = engine.evaluate_and_rank_batch(
+            suppliers=suppliers,
+            target_industry="Packaging and Containers Manufacturing",
+            target_country="India",
+            persist_to_db=True,
+            brief_id=sample_brief.brief_id,
+        )
+        repo.create_evidence(SupplierEvidenceRecord(
+            evidence_id="EVID-ALPHA-SUST", supplier_id="A",
+            category=EvidenceCategory.SUSTAINABILITY_CERTIFICATIONS,
+            claim="ISO 14001 certificate claim recorded; documentary review pending",
+            status=EvidenceStatus.UNVERIFIED, source_name="Supplier directory",
+        ))
+        repo.create_evidence(SupplierEvidenceRecord(
+            evidence_id="EVID-ALPHA-BARRIER", supplier_id="A",
+            category=EvidenceCategory.BARRIER_FILM_EXPERIENCE,
+            claim="Barrier film capability stated in directory profile",
+            status=EvidenceStatus.SELF_REPORTED, source_name="Supplier directory",
+        ))
+        copilot = AISourcingCopilot(repository=repo, client=None)
+        copilot.auditor = MagicMock()
+        copilot.auditor.audit_records.return_value.flagged_suppliers_for_review = [
+            {"supplier_id": "B", "company_name": "Beta Films", "domain": "unrelated.example", "reason": "Domain stem does not match company name."}
+        ]
+        response = copilot._build_deterministic_chat_response(
+            "Compare Alpha Films and Beta Films. Which supplier has the strongest sourcing fit? Explain sustainability certifications, barrier film evidence and domain verification risks.",
+            sample_brief, suppliers, evaluations,
+        )
+        assert "Alpha Films" in response and "Beta Films" in response
+        assert "Gamma Films" not in response
+        assert "Rank #" in response and "/100" in response
+        assert "UNVERIFIED" in response and "SELF_REPORTED" in response
+        assert "Domain review: **FLAGGED**" in response
+        assert "no evidence record found" in response.lower()
+        assert "not a verified supplier recommendation" in response
+        assert "approved" not in response.lower()
+
+    def test_general_sustainability_query_uses_recorded_evidence(
+        self, temp_db_path, sample_brief
+    ):
+        """Verify sustainability answers use evidence-register statuses, not descriptions alone."""
+        repo = VendorIQRepository(db_path=temp_db_path)
+        repo.create_brief(sample_brief)
+
+        suppliers = [
+            SupplierProfile(
+                supplier_id="SUST_VERIFIED",
+                company_name="Verified Films Ltd",
+                domain="verified.example",
+                description="Sustainable flexible packaging films",
+                headquarters_country="India",
+                employee_range="201-500",
+            ),
+            SupplierProfile(
+                supplier_id="SUST_SELF",
+                company_name="Self Reported Films Ltd",
+                domain="selfreported.example",
+                description="Eco-friendly recyclable packaging",
+                headquarters_country="India",
+                employee_range="51-200",
+            ),
+            SupplierProfile(
+                supplier_id="SUST_UNVERIFIED",
+                company_name="Unverified Films Ltd",
+                domain="unverified.example",
+                description="Sustainable barrier packaging",
+                headquarters_country="India",
+                employee_range="51-200",
+            ),
+            SupplierProfile(
+                supplier_id="SUST_MISSING",
+                company_name="Missing Evidence Films Ltd",
+                domain="missing.example",
+                description="Green packaging products",
+                headquarters_country="India",
+                employee_range="51-200",
+            ),
+            SupplierProfile(
+                supplier_id="SUST_NO_RECORD",
+                company_name="No Record Films Ltd",
+                domain="norecord.example",
+                description="Flexible industrial films",
+                headquarters_country="India",
+                employee_range="51-200",
+            ),
+        ]
+
+        for supplier in suppliers:
+            repo.create_supplier(supplier)
+
+        repo.create_evidence(
+            SupplierEvidenceRecord(
+                evidence_id="EVID-SUST-VERIFIED",
+                supplier_id="SUST_VERIFIED",
+                category=EvidenceCategory.SUSTAINABILITY_CERTIFICATIONS,
+                claim="ISO 14001 certificate recorded for sustainability management.",
+                status=EvidenceStatus.VERIFIED,
+                source_name="Accredited Certification Registry",
+                source_url="https://example.com/iso-14001-record",
+                verified_at=datetime.now(timezone.utc),
+                reviewer_notes="Documentary certificate record reviewed.",
+            )
+        )
+        repo.create_evidence(
+            SupplierEvidenceRecord(
+                evidence_id="EVID-SUST-SELF",
+                supplier_id="SUST_SELF",
+                category=EvidenceCategory.SUSTAINABILITY_CERTIFICATIONS,
+                claim="Supplier reports holding an ISO 14001 certification.",
+                status=EvidenceStatus.SELF_REPORTED,
+                source_name="Supplier directory",
+            )
+        )
+        repo.create_evidence(
+            SupplierEvidenceRecord(
+                evidence_id="EVID-SUST-UNVERIFIED",
+                supplier_id="SUST_UNVERIFIED",
+                category=EvidenceCategory.SUSTAINABILITY_CERTIFICATIONS,
+                claim="Sustainability certification claim requires documentary review.",
+                status=EvidenceStatus.UNVERIFIED,
+                source_name="Supplier directory",
+            )
+        )
+        repo.create_evidence(
+            SupplierEvidenceRecord(
+                evidence_id="EVID-SUST-MISSING",
+                supplier_id="SUST_MISSING",
+                category=EvidenceCategory.SUSTAINABILITY_CERTIFICATIONS,
+                claim="No supporting sustainability certification information recorded.",
+                status=EvidenceStatus.MISSING,
+                source_name="VendorIQ evidence review",
+            )
+        )
+
+        copilot = AISourcingCopilot(repository=repo, client=None)
+        copilot.auditor = MagicMock()
+
+        response = copilot._build_deterministic_chat_response(
+            (
+                "What sustainability evidence should a buyer verify before selecting "
+                "a flexible packaging supplier? Use only available supplier records "
+                "and clearly distinguish missing from unverified evidence."
+            ),
+            sample_brief,
+            suppliers,
+            [],
+        )
+        response_lower = response.lower()
+
+        for supplier in suppliers:
+            assert supplier.company_name in response
+
+        assert "VERIFIED" in response
+        assert "SELF_REPORTED" in response
+        assert "UNVERIFIED" in response
+        assert "MISSING" in response
+        assert "ISO 14001" in response
+        assert "no evidence record found" in response_lower
+        assert "not independently verified" in response_lower
+        assert "does not prove" in response_lower
+
 class TestLiveDatabaseCopilotIntegration:
     """Integration tests running copilot against live records in vendoriq.sqlite."""
 
@@ -442,3 +619,62 @@ class TestCopilotDomainAttributionIntegrity:
         # Assert database isolation: evidence source reflects temp db, never production db
         assert os.path.basename(temp_db_path) in resp.evidence_sources[0]
         assert "vendoriq.sqlite" not in resp.evidence_sources[0]
+
+
+class TestGroundedCopilotContextRanking:
+    """Regression tests for compact, correctly ranked Gemini context."""
+
+    def test_context_sorts_scores_tiebreaks_by_company_and_limits_to_eight(self, sample_brief):
+        copilot = AISourcingCopilot(client=None)
+        copilot.auditor = MagicMock()
+        copilot.auditor.audit_records.return_value.flagged_suppliers_for_review = []
+
+        suppliers = [
+            SimpleNamespace(
+                supplier_id=f"SUPP_{i}",
+                company_name=name,
+                domain=f"{name.lower()}.example",
+                employee_range="51-200",
+                description=f"{name} supplier profile",
+            )
+            for i, name in enumerate(
+                ["Zulu Packaging", "Alpha Packaging", "Bravo Packaging", "Charlie Packaging",
+                 "Delta Packaging", "Echo Packaging", "Foxtrot Packaging", "Golf Packaging",
+                 "Hotel Packaging", "India Packaging"]
+            )
+        ]
+        scores_by_id = {
+            "SUPP_0": 99.0,
+            "SUPP_1": 99.0,
+            "SUPP_2": 98.0,
+            "SUPP_3": 97.0,
+            "SUPP_4": 96.0,
+            "SUPP_5": 95.0,
+            "SUPP_6": 94.0,
+            "SUPP_7": 93.0,
+            "SUPP_8": 92.0,
+            "SUPP_9": 91.0,
+        }
+        evaluations = [
+            SimpleNamespace(
+                supplier_id=supplier.supplier_id,
+                company_name=supplier.company_name,
+                total_score=scores_by_id[supplier.supplier_id],
+            )
+            for supplier in reversed(suppliers)
+        ]
+
+        context = copilot._build_grounded_context(sample_brief, suppliers, evaluations)
+        candidate_lines = [
+            line for line in context.splitlines()
+            if line.startswith("- #")
+        ]
+
+        assert len(candidate_lines) == 8
+        assert candidate_lines[0].startswith("- #1 Alpha Packaging")
+        assert "Score: 99.0/100" in candidate_lines[0]
+        assert candidate_lines[1].startswith("- #2 Zulu Packaging")
+        assert "Score: 99.0/100" in candidate_lines[1]
+        assert all(f"- #{rank} " in candidate_lines[rank - 1] for rank in range(1, 9))
+        assert "Hotel Packaging" not in context
+        assert "India Packaging" not in context

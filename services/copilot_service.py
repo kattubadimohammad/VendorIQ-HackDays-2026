@@ -370,14 +370,18 @@ class AISourcingCopilot:
             f"TOTAL EVALUATED CANDIDATES IN SQLITE: {len(suppliers)}",
             "\nCANDIDATE SUPPLIERS & DETERMINISTIC SCORES:",
         ]
-        eval_map = {e.supplier_id: e for e in evaluations}
-        for idx, s in enumerate(suppliers[:8], 1):
-            e = eval_map.get(s.supplier_id)
-            score_str = f"{e.total_score:.1f}" if e else "N/A"
-            desc_snippet = (s.description[:100] + "...") if s.description else "No description"
+        supplier_map = {s.supplier_id: s for s in suppliers}
+        ranked_evaluations = sorted(
+            (evaluation for evaluation in evaluations if evaluation.supplier_id in supplier_map),
+            key=lambda evaluation: (-evaluation.total_score, evaluation.company_name),
+        )[:8]
+        for idx, evaluation in enumerate(ranked_evaluations, 1):
+            supplier = supplier_map[evaluation.supplier_id]
+            desc_snippet = (supplier.description[:100] + "...") if supplier.description else "No description"
             lines.append(
-                f"- #{idx} {s.company_name} (Domain: {s.domain}, Headcount: {s.employee_range or 'N/A'}, "
-                f"Score: {score_str}/100): {desc_snippet}"
+                f"- #{idx} {supplier.company_name} (Domain: {supplier.domain}, "
+                f"Headcount: {supplier.employee_range or 'N/A'}, "
+                f"Score: {evaluation.total_score:.1f}/100): {desc_snippet}"
             )
 
         audit_report = self.auditor.audit_records(suppliers)
@@ -442,20 +446,124 @@ class AISourcingCopilot:
             "",
         ]
 
+        # Handle explicit multi-supplier comparisons before broad topic keywords.
+        comparison_intent = any(term in q_lower for term in ("compare", "comparison", "strongest sourcing fit", "which supplier"))
+        normalized_query = re.sub(r"[^a-z0-9]+", " ", q_lower).strip()
+        named_suppliers = [
+            supplier for supplier in suppliers
+            if re.sub(r"[^a-z0-9]+", " ", supplier.company_name.lower()).strip() in normalized_query
+        ]
+        if comparison_intent and len(named_suppliers) >= 2:
+            audit_report = self.auditor.audit_records(named_suppliers)
+            flagged_by_id = {item["supplier_id"]: item for item in audit_report.flagged_suppliers_for_review}
+            rank_by_id = {evaluation.supplier_id: rank for rank, evaluation in enumerate(ranked, 1)}
+            evaluation_by_id = {evaluation.supplier_id: evaluation for evaluation in ranked}
+            lines.append("**Named supplier comparison — deterministic screening only**")
+            for supplier in named_suppliers:
+                evaluation = evaluation_by_id.get(supplier.supplier_id)
+                if evaluation:
+                    lines.append(f"\n**{supplier.company_name}** — Rank #{rank_by_id[supplier.supplier_id]}, score {evaluation.total_score:.1f}/100")
+                else:
+                    lines.append(f"\n**{supplier.company_name}** — No evaluation score recorded for this brief")
+                lines.append(f"- Directory domain: `{supplier.domain}` (not independently verified)")
+                if supplier.supplier_id in flagged_by_id:
+                    flag = flagged_by_id[supplier.supplier_id]
+                    lines.append(f"- Domain review: **FLAGGED** — {flag['reason']}")
+                else:
+                    lines.append("- Domain review: no mismatch flag in the current audit; this is not proof of domain ownership")
+                lines.append(f"- Reported employee range: {supplier.employee_range or 'not recorded'} (not verified production capacity)")
+                if supplier.certifications:
+                    cert_text = "; ".join(
+                        f"{cert.name} ({'verified' if cert.is_verified else 'unverified claim'})"
+                        for cert in supplier.certifications
+                    )
+                    lines.append(f"- Profile-listed certifications: {cert_text}")
+                else:
+                    lines.append("- Profile-listed certifications: none recorded")
+                evidence = self.repository.list_evidence_for_supplier(supplier.supplier_id)
+                for category, label in (
+                    ("Sustainability certifications", "Sustainability certification evidence"),
+                    ("Barrier film experience", "Barrier-film evidence"),
+                ):
+                    records = [record for record in evidence if record.category.value == category]
+                    if not records:
+                        lines.append(f"- {label}: no evidence record found")
+                    else:
+                        for record in records:
+                            claim = record.claim or "No claim text recorded"
+                            lines.append(f"- {label}: {record.status.value} — {claim}")
+            lines.append("\nThe highest score among the named suppliers is the strongest deterministic screening fit for this brief; it is not a verified supplier recommendation or award decision.")
+            lines.append("Missing evidence means no supporting record is available here; it does not prove the supplier lacks the capability or certification. Verify certificates, technical test reports, legal identity and facility details before any commercial decision.")
+            return "\n".join(lines)
+
         if any(term in q_lower for term in ("sustain", "green", "bio", "compost", "recycl")):
-            keywords = ("sustain", "green", "bio", "compost", "recycl", "water-soluble")
-            matches = [
-                s for s in suppliers
-                if any(word in (s.description or "").lower() for word in keywords)
-            ]
-            lines.append("**Supplier descriptions mentioning sustainability-related terms**")
-            if matches:
-                for supplier in matches:
-                    snippet = supplier.description or "No description recorded."
-                    lines.append(f"- **{supplier.company_name}:** {snippet} (directory description; not independently verified)")
-            else:
-                lines.append("- No matching sustainability-related description was found in the available supplier records.")
-            lines.append("No sustainability certification should be treated as verified unless a current third-party certificate is recorded in the evidence register.")
+            sustainability_category = "Sustainability certifications"
+            description_keywords = (
+                "sustain", "green", "bio", "compost", "recycl", "water-soluble"
+            )
+
+            lines.append("**Sustainability evidence register review**")
+            lines.append(
+                "The status below comes from the supplier's recorded VendorIQ evidence "
+                "register. A directory description or supplier claim is not independent proof."
+            )
+
+            for supplier in suppliers:
+                lines.append(f"\n**{supplier.company_name}**")
+                evidence_records = self.repository.list_evidence_for_supplier(
+                    supplier.supplier_id
+                )
+                sustainability_records = [
+                    record
+                    for record in evidence_records
+                    if getattr(record.category, "value", str(record.category))
+                    == sustainability_category
+                ]
+
+                if not sustainability_records:
+                    lines.append(
+                        "- Sustainability certification evidence: **MISSING** — "
+                        "no evidence record found in the evidence register."
+                    )
+                else:
+                    for record in sustainability_records:
+                        status = getattr(record.status, "value", str(record.status))
+                        claim = record.claim or "No claim text recorded."
+                        lines.append(
+                            f"- Sustainability certification evidence: **{status}** — {claim}"
+                        )
+                        if record.source_name:
+                            lines.append(f"  - Recorded source: {record.source_name}")
+                        if record.source_url:
+                            lines.append(f"  - Source URL: {record.source_url}")
+                        if record.verified_at:
+                            lines.append(
+                                f"  - Recorded verification timestamp: {record.verified_at}"
+                            )
+                        if record.reviewer_notes:
+                            lines.append(f"  - Reviewer notes: {record.reviewer_notes}")
+
+                description = supplier.description or ""
+                if any(keyword in description.lower() for keyword in description_keywords):
+                    lines.append(
+                        f"- Directory description: {description} "
+                        "(directory information; not independently verified)"
+                    )
+
+            lines.append("")
+            lines.append(
+                "**How to interpret the statuses:** VERIFIED means the evidence register "
+                "records the item as verified; check the cited source and document validity. "
+                "SELF_REPORTED means the supplier has made a claim. UNVERIFIED means a claim "
+                "exists but documentary verification is pending. MISSING means no supporting "
+                "record is available; where no record exists, VendorIQ reports that explicitly."
+            )
+            lines.append(
+                "A missing or unverified record does not prove that a supplier lacks the "
+                "certification or capability. Before selection, request the current certificate, "
+                "check its issuer, scope, holder name, validity dates and applicable site, and "
+                "complete buyer review."
+            )
             return "\n".join(lines)
 
         if any(term in q_lower for term in ("domain", "website", "url")) and any(term in q_lower for term in ("mismatch", "risk", "alert", "audit", "flag", "check")):
