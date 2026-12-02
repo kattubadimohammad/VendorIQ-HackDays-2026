@@ -24,6 +24,13 @@
 - [ ] Review any acceptance-test defects and rerun relevant tests after approved fixes.
 - [ ] Perform a final public-repository scan for secrets and private data.
 
+### Subsequent follow-up validation (PR #3; separate branch)
+
+- [x] Follow-up branch `fix/evidence-kpi-label-2026-11-30`, commit `1932df54613284fb8b237ec245261085f3a8b441`: targeted dashboard tests 10 passed and full suite 241 passed (34.50 seconds), reported from the developer's local environment.
+- [x] GitHub Actions workflow run #58 passed for the same follow-up commit: https://github.com/kattubadimohammad/VendorIQ-HackDays-2026/actions/runs/46707852581.
+- [ ] Integrate PR #3 into the release-candidate branch only after review and explicit project-owner approval; the 241-test result above is follow-up-branch evidence and does not change the historical 237-test result for the PR #1 release candidate.
+- [ ] After integration, rerun the full suite and update this checklist with the final integrated commit and its CI run.
+
 ## Demo preparation
 
 - [x] Synthetic demo seeder is present at `scripts/seed_demo.py`.
