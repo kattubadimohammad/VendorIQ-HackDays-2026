@@ -115,11 +115,22 @@ def render_rfq_view(
 
         # Source Selection (Shortlist vs Individual)
         shortlists = service.list_shortlists_for_brief(active_brief.brief_id)
-        shortlist_dict = {f"{s.name} ({len(s.items)} candidates)": s.shortlist_id for s in shortlists}
+        usable_shortlists = [sl for sl in shortlists if sl.items]
+        shortlist_dict = {f"{sl.name} ({len(sl.items)} candidates)": sl.shortlist_id for sl in usable_shortlists}
+
+        individual_option = "Select Individual Evaluated Suppliers"
+        shortlist_option = "From Existing Supplier Shortlist"
+        prep_options = [shortlist_option, individual_option] if usable_shortlists else [individual_option]
+        if not usable_shortlists:
+            st.info(
+                "No populated shortlist is available for this brief. You can still prepare RFQs "
+                "by selecting evaluated candidates directly below; no shortlist or supplier records will be created automatically."
+            )
 
         prep_source = st.radio(
             "Candidate Selection Method",
-            options=["From Existing Supplier Shortlist", "Select Individual Evaluated Suppliers"],
+            options=prep_options,
+            index=0,
             horizontal=True,
         )
 
@@ -127,11 +138,8 @@ def render_rfq_view(
         originating_shortlist_id: Optional[str] = None
         supp_by_id = {s.supplier_id: s for s in suppliers}
 
-        if prep_source == "From Existing Supplier Shortlist":
-            if not shortlists:
-                st.warning("No saved supplier shortlists found for this project. Please create a shortlist in the Supplier Discovery tab, or select individual candidates below.")
-            else:
-                chosen_sl_label = st.selectbox("Select Shortlist", options=list(shortlist_dict.keys()))
+        if prep_source == shortlist_option:
+            chosen_sl_label = st.selectbox("Select Shortlist", options=list(shortlist_dict.keys()))
                 originating_shortlist_id = shortlist_dict[chosen_sl_label]
                 sl_items = service.repository.list_items_for_shortlist(originating_shortlist_id)
                 for it in sl_items:
