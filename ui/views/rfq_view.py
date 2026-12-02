@@ -140,13 +140,13 @@ def render_rfq_view(
 
         if prep_source == shortlist_option:
             chosen_sl_label = st.selectbox("Select Shortlist", options=list(shortlist_dict.keys()))
-                originating_shortlist_id = shortlist_dict[chosen_sl_label]
-                sl_items = service.repository.list_items_for_shortlist(originating_shortlist_id)
-                for it in sl_items:
-                    if it.supplier_id in supp_by_id:
-                        selected_suppliers.append(supp_by_id[it.supplier_id])
+            originating_shortlist_id = shortlist_dict[chosen_sl_label]
+            sl_items = service.repository.list_items_for_shortlist(originating_shortlist_id)
+            for it in sl_items:
+                if it.supplier_id in supp_by_id:
+                    selected_suppliers.append(supp_by_id[it.supplier_id])
 
-                st.info(f"Loaded **{len(selected_suppliers)}** supplier candidates from shortlist: `{chosen_sl_label}`.")
+            st.info(f"Loaded **{len(selected_suppliers)}** supplier candidates from shortlist: `{chosen_sl_label}`.")
         else:
             supplier_names = [f"{s.company_name} ({s.domain})" for s in suppliers]
             name_to_supp = {f"{s.company_name} ({s.domain})": s for s in suppliers}
