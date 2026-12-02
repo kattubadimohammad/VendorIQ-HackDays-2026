@@ -1,24 +1,19 @@
-# VendorIQ Phase 15 — Demo Runbook
+# VendorIQ — Final Demo Runbook
 
-**Purpose:** rehearse a 5–7 minute, repeatable, synthetic-only demonstration.
+**Purpose:** rehearse a repeatable 5–7 minute demonstration using synthetic data only.
 
 ## Safety first
 
-1. Do not use the production database `vendoriq.sqlite` for rehearsal.
-2. Set `VENDORIQ_DB_PATH` to a new isolated file before launching Streamlit.
-3. Confirm the sidebar labels the active database as **Isolated**.
-4. Use only synthetic demo suppliers and quotations. Never use Walmart data, real supplier quotations, personal data, or confidential files.
-5. Keep API mode OFFLINE. Do not expose `.env`, API keys, database files, or uploads.
+1. Never use the production database `vendoriq.sqlite` for rehearsal.
+2. Use a new isolated database seeded by the committed synthetic-data script.
+3. Set `APP_MODE=OFFLINE` and `VENDORIQ_DB_PATH` before launching Streamlit.
+4. Confirm the dashboard sidebar identifies the active database as **Isolated**.
+5. Use only the fictional suppliers and illustrative quotations described below. Do not use Walmart data, real supplier quotations, personal data, or confidential files.
+6. Keep `.env`, API keys, database files, uploaded quotations, and generated RFQ documents out of screenshots and recordings.
 
-Example PowerShell (from the repository root):
+## Create a fresh synthetic demo database
 
-```powershell
-$env:APP_MODE = "OFFLINE"
-$env:VENDORIQ_DB_PATH = "data\vendoriq_demo_qa.sqlite"
-..venv\Scripts\streamlit.exe run app.py
-```
-
-First create the synthetic-only database with the committed seeder. From the repository root run:
+Run these commands from the repository root in Windows PowerShell:
 
 ```powershell
 New-Item -ItemType Directory -Force data | Out-Null
@@ -28,60 +23,65 @@ $env:VENDORIQ_DB_PATH = (Resolve-Path data\vendoriq_demo.sqlite).Path
 .\.venv\Scripts\streamlit.exe run app.py
 ```
 
-The seeder refuses the default production filename and refuses to add records to a database that already contains suppliers or briefs. It creates one fictional sourcing brief, three fictional supplier profiles, and deterministic evaluation scorecards. Confirm the sidebar shows the isolated database before proceeding. Do not switch to the production database to make the demo look populated.
+The seeder refuses the production database filename and refuses to add data to a database that already contains suppliers or briefs. It creates one fictional sourcing brief, three fictional supplier profiles, and deterministic evaluation scorecards. Confirm the sidebar shows the isolated demo database before proceeding.
 
-## Scenario
+For a completely fresh rehearsal, stop Streamlit and use a new database filename, or remove only the previous synthetic demo database after confirming its exact path. Never delete or overwrite `vendoriq.sqlite`.
 
-A buyer is sourcing flexible barrier packaging for India. Three fictional supplier candidates submit illustrative quotations. The mandatory OTR ceiling for the scenario is 1.0 cc/m²/day.
+## Synthetic quotation scenario
 
-Use `demo_data/quotation_scenario.csv` as the source sheet. It is a reference sheet, not a supported upload format. Enter the values manually in **Quotations & Analysis → Ingestion & Ingestion Preview → Manual Proposal Entry**.
+A buyer is sourcing flexible barrier packaging for India. Three fictional supplier candidates submit illustrative quotations. The scenario's mandatory OTR ceiling is 1.0 cc/m²/day.
 
-| Supplier alias | Currency / unit price | OTR claim | Scenario result |
+Use `demo_data/quotation_scenario.csv` as a reference sheet. It is not a supported upload format. Enter values manually in **Quotations & Analysis → Ingestion & Extraction → Manual Proposal Entry**, following the labels shown in the current UI.
+
+| Supplier alias | Currency / unit price | OTR claim | Scenario note |
 |---|---:|---:|---|
-| Alpha Barrier Films | USD 1.52 | 0.8 | Claim within scenario limit; TDS absent |
-| Beta Green Packaging | USD 1.28 | 1.6 | Fails mandatory OTR limit despite lowest price |
-| Gamma Flexible Films | INR 139.00 | 0.9 | Claim within scenario limit; freight/duties missing |
+| Alpha Barrier Films | USD 1.52 | 0.8 | Within the illustrative OTR limit; no TDS supplied |
+| Beta Green Packaging | USD 1.28 | 1.6 | Fails the illustrative mandatory OTR limit despite the lowest price |
+| Gamma Flexible Films | INR 139.00 | 0.9 | Within the illustrative OTR limit; freight and duties/taxes not provided |
 
-All three names, prices, specifications, and claims are fictional. They are not market benchmarks, supplier recommendations, or independently verified product performance.
+All names, prices, specifications, and claims are fictional. They are not market benchmarks, supplier recommendations, real offers, or independently verified product performance.
 
-## Manual-entry guidance
+## Manual-entry and landed-cost rules
 
 For each supplier:
-- Select the correct supplier and active sourcing brief.
-- Enter the quoted unit price, currency, quantity, MOQ, lead time, Incoterm, and payment terms from the CSV.
-- Enter the illustrative structure, thickness, OTR, WVTR, and cited standards.
-- Leave **Authentic TDS Attached** unchecked because the scenario does not include actual TDS documents.
-- Keep freight and duties/taxes at zero only as the UI's numeric input; narrate that the supplier did not provide those costs. Do not describe zero as a confirmed free-shipping or duty-free quote.
-- Submit the manual quotation and complete the buyer review/confirmation steps required by the UI.
-- Do not mark supplier capability or performance claims as independently VERIFIED.
 
-**Important:** The UI's default manual form may contain example values. Replace every relevant field for each supplier. Do not leave defaults in place accidentally.
+- Select the matching synthetic supplier and sourcing brief.
+- Enter only values present in the synthetic scenario sheet.
+- Leave optional fields blank when the scenario does not provide them.
+- Do not invent freight, duties, taxes, payment terms, Incoterms, lead times, MOQ, or other commercial terms.
+- **Never enter zero as a substitute for an unknown freight or tax value.** If the application requires a numeric value and offers no way to represent “not provided,” stop that part of the demo and report the limitation rather than misrepresenting the quote.
+- Leave **Authentic TDS Attached** unchecked because no actual TDS documents are included.
+- Do not mark supplier capability, certifications, or performance claims as independently VERIFIED.
+- Review extracted or manually entered values and complete buyer confirmation steps only when the values are supported by the synthetic scenario.
+- If a required field has no supported scenario value, do not fabricate one to complete the workflow.
 
 ## Demo sequence
 
-1. **Executive Overview:** state the sourcing brief and clarify candidate status.
-2. **Sourcing Brief:** explain requirement and scoring criteria.
-3. **Supplier Discovery / Evaluation:** show candidate discovery and deterministic score; explain missing data is not negative proof.
-4. **Evidence & Trust:** distinguish self-reported, unverified, missing, and independently verified evidence.
-5. **RFQ Preparation:** show draft and approval controls; do not actually send anything.
-6. **Quotations & Analysis:** manually enter the three synthetic quotations; review provenance and buyer confirmations.
-7. **Comparison / Recommendations:** demonstrate that Beta's lower price does not compensate for a mandatory OTR failure. Explain that Alpha/Gamma claims are not verified without TDS/lab evidence.
-8. **Human Approval:** show the approval gate, but do not claim a real supplier award or create a purchase order.
+1. **Executive Overview:** introduce the sourcing brief and clarify that the supplier records are synthetic candidates.
+2. **Sourcing Brief:** explain the target requirement and scoring criteria.
+3. **Supplier Discovery and Evaluation:** show candidate profiles and deterministic score factors. Explain that missing data is not proof of poor supplier quality and a score is not certification.
+4. **Evidence & Trust:** distinguish verified, self-reported, unverified, missing, and synthetic information.
+5. **RFQ Preparation:** show the draft, review, and approval controls. Do not dispatch an RFQ.
+6. **Quotations & Analysis:** enter the three synthetic quotations where the UI supports the supplied values. Review provenance and buyer confirmation.
+7. **Comparison:** demonstrate that Beta's lower illustrative price does not compensate for a mandatory OTR failure. Explain that Alpha and Gamma's claims are not independently verified without TDS/lab evidence, and Gamma's landed cost is incomplete because freight and duties/taxes are not provided.
+8. **Human decision gate:** show the approval control, but do not claim a real supplier award or create a purchase order.
 
-## Expected narration
+## Suggested narration
 
-"VendorIQ makes the trade-offs visible. Beta is the lowest illustrative price, but its OTR claim fails the mandatory scenario threshold. Alpha and Gamma have claims within the threshold, but no TDS is attached, so the claims are not independently verified. Gamma's freight and duties are not provided, so its landed cost is incomplete. A buyer must obtain evidence and approve any final decision."
+“VendorIQ makes sourcing trade-offs visible. Beta has the lowest illustrative price, but its stated OTR value fails the mandatory scenario threshold. Alpha and Gamma have illustrative claims within the threshold, but no TDS or lab evidence is attached, so those claims are not independently verified. Gamma's freight and duties are not provided, so its landed cost is incomplete. A buyer must obtain evidence and approve any final decision.”
 
 ## Stop conditions
 
 Stop the demo rather than improvising if:
+
 - the active database is not clearly isolated;
-- supplier records are absent or real supplier data appears;
-- quotation defaults have not been replaced;
+- real supplier or confidential employer data appears;
+- quotation defaults have not been replaced with supported scenario values;
 - the UI implies unsupported verification;
-- the comparison ranks a technically non-compliant quotation as eligible;
-- missing landed-cost components are silently treated as zero confirmed cost.
+- a technically non-compliant quotation is presented as eligible;
+- unknown landed-cost components are silently treated as zero confirmed cost;
+- a required field would force you to invent a value.
 
-## Known preparation dependency
+## Rehearsal status
 
-The repository now contains a deterministic synthetic-only database bootstrap and synthetic quotation reference data. The bootstrap still needs to be executed locally and followed by a browser rehearsal before calling the demo fully rehearsed.
+The repository contains the synthetic demo seeder and scenario reference sheet. A successful local seed, browser rehearsal, and recording must be completed before describing the demo as rehearsed or the demo video as ready.
