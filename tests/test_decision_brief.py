@@ -369,6 +369,27 @@ class TestCustomBriefEvaluationFix:
         assert post_reeval_by_id["SUP-NONFIRST-DE"].screening_score == reeval_map["SUP-NONFIRST-DE"].total_score
         assert post_reeval_by_id["SUP-NONFIRST-JP"].screening_score == reeval_map["SUP-NONFIRST-JP"].total_score
 
+        # 5. Broad industry-token match discloses preliminary screening (not verified capability)
+        s_broad_token = SupplierProfile(
+            supplier_id="SUP-BROAD-TOK",
+            company_name="Synthetic Robotics Assembly Ltd",
+            domain="roboticsassembly.example",
+            description="Custom factory automation lines.",  # Matches token 'automation' without exact phrase
+            industries=[],
+            headquarters_country="Germany",
+            is_synthetic=True,
+        )
+        token_score = engine.evaluate_supplier(
+            s_broad_token,
+            target_industries=["Industrial Automation", "Precision Robotics"],
+            target_geographies=["Germany", "Japan"],
+        )
+        ind_factor = token_score.factor_scores[ScoringDimension.INDUSTRY_RELEVANCE]
+        assert ind_factor.score == 75.0
+        assert ind_factor.confidence == 0.55
+        assert "preliminary screening" in ind_factor.reasoning.lower()
+        assert "not verified supplier capability" in ind_factor.reasoning.lower()
+
 
 # =============================================================================
 # 2. PRE-QUOTATION SCREENING, CONSTRAINTS, EVIDENCE & READ-ONLY INVARIANT

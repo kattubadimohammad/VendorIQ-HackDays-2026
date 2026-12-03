@@ -292,6 +292,7 @@ class SupplierEvaluationEngine:
                 ),
             )
 
+        confidence = 0.75
         has_packaging_target = any(_is_packaging_target(t) for t in targets)
         matched_keywords = (
             [kw for kw in _PACKAGING_CAPABILITY_KEYWORDS if kw in desc_lower]
@@ -314,8 +315,8 @@ class SupplierEvaluationEngine:
             tier = "High" if score >= 90.0 else "Strong"
             matched_str = ", ".join(direct_matches)
             reasoning = (
-                f"{tier} industry alignment ({score:.0f}/100) with target industry "
-                f"criteria ({matched_str}). Self-reported Crustdata profile/industries; "
+                f"{tier} preliminary screening alignment ({score:.0f}/100) with target industry "
+                f"criteria ({matched_str}). Self-reported Crustdata profile/industries (NOT verified supplier capability); "
                 f"INSUFFICIENT EVIDENCE: Independent manufacturing facility inspection required."
             )
         elif has_packaging_target and match_count > 0:
@@ -345,17 +346,17 @@ class SupplierEvaluationEngine:
             score = 85.0
             tier = "Strong"
             reasoning = (
-                f"{tier} target industry alignment ({score:.0f}/100) matching {', '.join(direct_matches)} "
-                f"against brief target criteria ({', '.join(targets)}). "
+                f"{tier} preliminary screening alignment ({score:.0f}/100) matching {', '.join(direct_matches)} "
+                f"against brief target criteria ({', '.join(targets)}; NOT verified supplier capability). "
                 f"INSUFFICIENT EVIDENCE: Independent manufacturing facility inspection required."
             )
         elif token_matched_targets and not has_packaging_target:
             score = 75.0
-            tier = "Moderate"
+            confidence = 0.55
             reasoning = (
-                f"{tier} target industry alignment ({score:.0f}/100) via partial keyword match for "
-                f"{', '.join(token_matched_targets)}. "
-                f"INSUFFICIENT EVIDENCE: Independent manufacturing facility inspection required."
+                f"Preliminary screening indicator only ({score:.0f}/100) via broad industry-token match for "
+                f"{', '.join(token_matched_targets)} in unverified self-reported text — NOT verified supplier capability. "
+                f"INSUFFICIENT EVIDENCE: Independent technical & manufacturing facility inspection required."
             )
         else:
             score = 60.0
@@ -373,7 +374,7 @@ class SupplierEvaluationEngine:
             reasoning=reasoning,
             evidence_sources=["Crustdata basic_info.description (Self-Reported)"],
             is_missing_data=False,
-            confidence=0.75,
+            confidence=confidence,
             provenance=ProvenanceClassification.AI_ASSESSMENT,
         )
 

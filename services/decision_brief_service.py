@@ -701,7 +701,7 @@ class DecisionBriefService:
                         requirement=f"Target Industry ({', '.join(brief.criteria.target_industries)})",
                         status=DecisionGateStatus.PASSED,
                         source=src,
-                        detail="Industry vertical or overview aligns with target industry criteria.",
+                        detail="Preliminary screening match: profile/directory overview aligns with target industry criteria (NOT verified supplier capability).",
                     )
                 )
             elif not supp_inds and not desc_lower.strip():
