@@ -42,6 +42,10 @@ def render_evidence_view(
         stage_key="evidence",
     )
 
+    if not suppliers:
+        st.info("No supplier profiles are available yet. Add or discover suppliers to begin evidence verification.")
+        return
+
     # Initialize evidence service and auditor
     evidence_service = service.get_evidence_service() if service and hasattr(service, "get_evidence_service") else SupplierEvidenceService()
     auditor = service.auditor if service and hasattr(service, "auditor") else SupplierQualityAuditor()

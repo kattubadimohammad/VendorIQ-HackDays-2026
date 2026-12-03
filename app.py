@@ -70,6 +70,9 @@ def main():
     )
 
     service = get_service()
+    # Provision missing tables before the first repository query. init_db uses
+    # CREATE TABLE IF NOT EXISTS and preserves existing database records.
+    service.repository.initialize()
 
     # 2. Ensure default packaging brief exists
     briefs = service.get_all_briefs()
