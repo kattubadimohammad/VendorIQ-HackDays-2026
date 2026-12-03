@@ -196,10 +196,21 @@ class AISourcingCopilot:
         if "fda" in prompt_lower or "food grade" in prompt_lower:
             certs.append("Food Contact Grade Compliance")
 
-        # Specifications
+        # Specifications. Preserve explicit numeric technical limits and units;
+        # do not reduce a mandatory threshold to a generic keyword such as "Barrier".
         specs = []
+        otr_match = re.search(
+            r"\bOTR\b\s*(?:must\s+be\s*)?(<=|≤|less than or equal to|at most|<|below)\s*"
+            r"(\d+(?:\.\d+)?)\s*(cc\s*/\s*m(?:2|²)\s*/\s*day|cc/m2/day|cc/m²/day)?",
+            prompt,
+            flags=re.IGNORECASE,
+        )
+        if otr_match:
+            operator = "≤" if otr_match.group(1).lower() in ("<=", "≤", "less than or equal to", "at most") else "<"
+            unit = re.sub(r"\s+", "", otr_match.group(3) or "cc/m²/day").replace("m2", "m²")
+            specs.append(f"MANDATORY: OTR {operator} {otr_match.group(2)} {unit}")
         for kw in ["barrier", "moisture", "recyclable", "custom printing", "high burst strength", "extrusion"]:
-            if kw in prompt_lower:
+            if kw in prompt_lower and not (kw == "barrier" and otr_match):
                 specs.append(kw.capitalize())
 
         # Clean title
@@ -448,6 +459,34 @@ class AISourcingCopilot:
             f"**Supplier records available:** {len(suppliers)}",
             "",
         ]
+
+        # Technical-constraint questions must not be answered from directory scores.
+        # OTR claims belong to quotation/evidence records; supplier profiles alone do
+        # not establish a technical result. If no quotation result is persisted, say so.
+        if re.search(r"\botr\b|oxygen transmission", q_lower):
+            threshold_match = re.search(
+                r"OTR\s*(?:must\s+be\s*)?(<=|≤|less than or equal to|at most|<)\s*(\d+(?:\.\d+)?)",
+                brief.description or "",
+                flags=re.IGNORECASE,
+            )
+            threshold_text = (
+                f"**Mandatory OTR threshold in the brief:** "
+                f"{'≤' if threshold_match and threshold_match.group(1).lower() in ('<=', '≤', 'less than or equal to', 'at most') else '<' if threshold_match else 'Not explicitly structured'} "
+                f"{threshold_match.group(2)} cc/m²/day."
+                if threshold_match else
+                "**Mandatory OTR threshold:** No structured numeric threshold was found in the active brief description; buyer confirmation is required."
+            )
+            lines.append("**Mandatory technical requirement review — OTR**")
+            lines.append(threshold_text)
+            lines.append("**Supplier technical status from the active SQLite records:**")
+            for supplier in suppliers:
+                lines.append(
+                    f"- **{supplier.company_name}: NOT ASSESSED.** No persisted supplier OTR quotation value or independently verified OTR test report is available in the supplier profile records."
+                )
+            lines.append(
+                "The offline Copilot cannot classify a supplier as passing or failing without a quotation/evidence record containing the supplier's OTR result and test method. Directory scores cannot establish technical compliance. Do not infer values from demo scenario reference files that have not been ingested. Request a TDS and applicable laboratory report (for example, ASTM D3985 where appropriate), then require buyer review."
+            )
+            return "\n".join(lines)
 
         # Handle explicit multi-supplier comparisons before broad topic keywords.
         comparison_intent = any(term in q_lower for term in ("compare", "comparison", "strongest sourcing fit", "which supplier"))
