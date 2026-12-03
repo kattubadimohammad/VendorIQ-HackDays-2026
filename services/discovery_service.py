@@ -116,8 +116,8 @@ class SupplierDiscoveryService:
             else:
                 computed_evals = self.evaluation_engine.evaluate_and_rank_batch(
                     suppliers=suppliers,
-                    target_industry=brief.criteria.target_industries[0] if brief.criteria.target_industries else "Packaging and Containers Manufacturing",
-                    target_country=brief.criteria.target_geographies[0] if brief.criteria.target_geographies else "India",
+                    target_industries=brief.criteria.target_industries or ["Packaging and Containers Manufacturing"],
+                    target_geographies=brief.criteria.target_geographies or ["India"],
                     persist_to_db=True,
                     brief_id=brief.brief_id,
                 )

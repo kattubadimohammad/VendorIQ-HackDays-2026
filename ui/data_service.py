@@ -42,11 +42,13 @@ from core.models import (
     ExchangeRateRecord,
     QuotationComparisonRow,
     QuotationComparisonMatrix,
+    SourcingDecisionBrief,
 )
 from db.repository import VendorIQRepository
 from services.data_quality_auditor import SupplierQualityAuditor, DataQualityAuditReport
 from services.evaluation_engine import SupplierEvaluationEngine
 from services.copilot_service import AISourcingCopilot
+from services.decision_brief_service import DecisionBriefService
 from services.evidence_service import SupplierEvidenceService
 from services.discovery_service import SupplierDiscoveryService
 from services.rfq_service import RFQService
@@ -88,23 +90,49 @@ class DashboardDataService:
         supps = suppliers if suppliers is not None else self.get_all_suppliers()
         return self.auditor.audit_records(supps)
 
+    def _resolve_brief_evaluation_params(
+        self,
+        brief_id: str,
+        weights_override: Optional[ScoringWeights] = None,
+    ) -> tuple[List[str], List[str], Optional[ScoringWeights]]:
+        """Resolve full target industries, target geographies, and weights from the persisted brief."""
+        brief = self.get_brief(brief_id)
+        eff_weights = weights_override or (brief.criteria.weights if brief else None)
+        target_industries = (
+            [ind.strip() for ind in brief.criteria.target_industries if ind and ind.strip()]
+            if brief and brief.criteria.target_industries
+            else []
+        ) or ["Packaging and Containers Manufacturing"]
+        target_geographies = (
+            [geo.strip() for geo in brief.criteria.target_geographies if geo and geo.strip()]
+            if brief and brief.criteria.target_geographies
+            else []
+        ) or ["India"]
+        return target_industries, target_geographies, eff_weights
+
     def get_evaluations(self, brief_id: str) -> List[SupplierScore]:
         """
         Get latest evaluations for a sourcing brief.
-        If no evaluations exist yet in DB, computes and persists them.
+        If no evaluations exist yet in DB, computes and persists them using the brief's full criteria and weights.
         """
         runs = self.repository.list_scoring_runs_for_brief(brief_id)
         if runs:
             latest_run_id = runs[0]["run_id"]
             return self.repository.list_evaluations_for_run(latest_run_id)
 
-        # If not evaluated yet, evaluate existing suppliers and persist
+        # If not evaluated yet, evaluate existing suppliers using brief-specific criteria and persist
         suppliers = self.get_all_suppliers()
         if suppliers:
-            return self.evaluation_engine.evaluate_and_rank_batch(
+            target_industries, target_geographies, eff_weights = self._resolve_brief_evaluation_params(brief_id)
+            engine = (
+                SupplierEvaluationEngine(repository=self.repository, weights=eff_weights)
+                if eff_weights is not None
+                else self.evaluation_engine
+            )
+            return engine.evaluate_and_rank_batch(
                 suppliers=suppliers,
-                target_industry="Packaging and Containers Manufacturing",
-                target_country="India",
+                target_industries=target_industries,
+                target_geographies=target_geographies,
                 persist_to_db=True,
                 brief_id=brief_id,
             )
@@ -116,13 +144,16 @@ class DashboardDataService:
         weights: Optional[ScoringWeights] = None,
         notes: str = "Interactive Dashboard Re-evaluation",
     ) -> List[SupplierScore]:
-        """Re-evaluate suppliers with updated weights and persist as a new scoring run."""
+        """Re-evaluate suppliers with brief criteria (or explicit weights) and persist as a new scoring run."""
         suppliers = self.get_all_suppliers()
-        engine = SupplierEvaluationEngine(repository=self.repository, weights=weights)
+        target_industries, target_geographies, eff_weights = self._resolve_brief_evaluation_params(
+            brief_id, weights_override=weights
+        )
+        engine = SupplierEvaluationEngine(repository=self.repository, weights=eff_weights)
         return engine.evaluate_and_rank_batch(
             suppliers=suppliers,
-            target_industry="Packaging and Containers Manufacturing",
-            target_country="India",
+            target_industries=target_industries,
+            target_geographies=target_geographies,
             persist_to_db=True,
             brief_id=brief_id,
         )
@@ -172,6 +203,35 @@ class DashboardDataService:
                 evaluation_engine=self.evaluation_engine,
             )
         return self._copilot
+
+    def get_decision_brief_service(self) -> DecisionBriefService:
+        """Get or lazily initialize the read-only Decision Brief Service."""
+        if not hasattr(self, "_decision_brief_service") or self._decision_brief_service is None:
+            self._decision_brief_service = DecisionBriefService(
+                repository=self.repository,
+                auditor=self.auditor,
+            )
+        return self._decision_brief_service
+
+    def generate_decision_brief(
+        self,
+        brief_id: str,
+        target_currency: str = "USD",
+        buyer_fx_overrides: Optional[Dict[str, ExchangeRateRecord]] = None,
+        include_ai_narrative: bool = True,
+    ) -> SourcingDecisionBrief:
+        """
+        Build a strictly read-only SourcingDecisionBrief for brief_id, optionally
+        enriching it with an AI/offline narrative grounded only in brief facts.
+        """
+        decision_brief = self.get_decision_brief_service().build_decision_brief(
+            brief_id=brief_id,
+            target_currency=target_currency,
+            buyer_fx_overrides=buyer_fx_overrides,
+        )
+        if include_ai_narrative:
+            return self.get_copilot().synthesize_decision_brief_narrative(decision_brief)
+        return decision_brief
 
     def parse_brief_with_copilot(self, prompt: str) -> ExtractedSourcingRequirements:
         """Parse natural language sourcing brief into structured requirements."""

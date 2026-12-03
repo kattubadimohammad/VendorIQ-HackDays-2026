@@ -8,6 +8,7 @@ Provides an interactive conversational and structured procurement copilot:
 """
 
 import os
+from datetime import date
 import streamlit as st
 import pandas as pd
 from typing import List, Dict, Any, Optional
@@ -18,7 +19,12 @@ from core.models import (
     SupplierScore,
     ExtractedSourcingRequirements,
     CopilotRecommendation,
+    DecisionGateStatus,
+    ExchangeRateRecord,
+    ExchangeRateType,
+    SourcingDecisionBrief,
 )
+from services.decision_brief_service import format_decision_brief_markdown
 from ui.data_service import DashboardDataService
 
 
@@ -41,10 +47,11 @@ def render_copilot_view(
         "Self-reported claims are labeled as `UNVERIFIED_OR_MISSING`. All actions require human buyer confirmation."
     )
 
-    tab_nl, tab_recs, tab_chat = st.tabs([
+    tab_nl, tab_recs, tab_chat, tab_decision = st.tabs([
         "📝 Natural Language Brief Builder",
         "🎯 AI Candidate Recommendations",
         "💬 Interactive Procurement Chat",
+        "📑 Sourcing Decision Brief",
     ])
 
     copilot = service.get_copilot()
@@ -304,3 +311,320 @@ def render_copilot_view(
                         "role": "assistant",
                         "content": resp.assistant_message,
                     })
+
+    # -------------------------------------------------------------------------
+    # TAB 4: Sourcing Decision Brief (Phase B)
+    # -------------------------------------------------------------------------
+    with tab_decision:
+        _render_decision_brief_tab(service=service, current_brief=current_brief, copilot=copilot)
+
+
+def _render_decision_brief_tab(
+    service: DashboardDataService,
+    current_brief: SourcingBrief,
+    copilot: Any,
+) -> None:
+    """Render the read-only, evidence-grounded Sourcing Decision Brief tab."""
+    st.markdown("### 📑 Sourcing Decision Brief")
+    st.caption(
+        "Read-only executive synthesis uniting deterministic screening, mandatory technical compliance gates, "
+        "Evidence & Trust status, quotation landed-cost comparison, and prioritized buyer next actions."
+    )
+
+    # Currency & transparent buyer FX override controls
+    col_curr, col_fx_toggle, col_ai_btn = st.columns([1.2, 1.8, 1.5])
+    with col_curr:
+        target_currency = st.selectbox(
+            "Comparison Currency",
+            options=["USD", "INR", "EUR", "GBP"],
+            index=0,
+            key="decision_brief_currency",
+        )
+    with col_fx_toggle:
+        use_fx_override = st.checkbox(
+            "Apply Custom Buyer FX Override",
+            value=False,
+            key="decision_brief_use_fx_override",
+        )
+    buyer_fx_overrides: Optional[Dict[str, ExchangeRateRecord]] = None
+    if use_fx_override:
+        fx_c1, fx_c2, fx_c3, fx_c4 = st.columns([1, 1, 1.2, 1.8])
+        with fx_c1:
+            fx_base = st.selectbox("FX Base", ["USD", "EUR", "GBP", "INR"], index=0, key="db_fx_base")
+        with fx_c2:
+            fx_quote = st.selectbox("FX Quote", ["INR", "USD", "EUR", "GBP"], index=0, key="db_fx_quote")
+        with fx_c3:
+            fx_rate = st.number_input(
+                f"1 {fx_base} = ? {fx_quote}",
+                min_value=0.0001,
+                value=85.0 if fx_base == "USD" and fx_quote == "INR" else 1.0,
+                format="%.4f",
+                key="db_fx_rate",
+            )
+        with fx_c4:
+            fx_notes = st.text_input(
+                "Override Rationale",
+                value="Buyer FX override for decision brief comparison",
+                key="db_fx_notes",
+            )
+        if fx_base != fx_quote:
+            key_pair = f"{fx_base}:{fx_quote}"
+            buyer_fx_overrides = {
+                key_pair: ExchangeRateRecord(
+                    base_currency=fx_base,
+                    target_currency=fx_quote,
+                    rate=round(float(fx_rate), 4),
+                    source="Buyer FX Override (Decision Brief UI)",
+                    effective_date=date.today().isoformat(),
+                    rate_type=ExchangeRateType.BUYER_OVERRIDE,
+                    is_outdated=False,
+                    is_buyer_override=True,
+                    notes=fx_notes.strip() or "Buyer FX override",
+                )
+            }
+
+    ai_state_key = f"decision_brief_ai_narrative_{current_brief.brief_id}_{target_currency}"
+    with col_ai_btn:
+        st.write("")
+        if copilot.is_online:
+            if st.button("✨ Synthesize AI Narrative", key="btn_synthesize_decision_narrative", width="stretch"):
+                st.session_state[ai_state_key] = True
+        else:
+            st.caption("Mode: Offline Deterministic Narrative")
+
+    run_online_narrative = bool(copilot.is_online and st.session_state.get(ai_state_key, False))
+    try:
+        if copilot.is_online and not run_online_narrative:
+            # Build read-only deterministic facts and deterministic narrative without triggering external API automatically
+            decision_brief: SourcingDecisionBrief = service.generate_decision_brief(
+                brief_id=current_brief.brief_id,
+                target_currency=target_currency,
+                buyer_fx_overrides=buyer_fx_overrides,
+                include_ai_narrative=False,
+            )
+            decision_brief = decision_brief.model_copy(
+                update={
+                    "executive_narrative": copilot._build_deterministic_decision_brief_narrative(decision_brief),
+                    "model_used": "Deterministic Decision Brief Engine (Click 'Synthesize AI Narrative' for Gemini)",
+                }
+            )
+        else:
+            decision_brief = service.generate_decision_brief(
+                brief_id=current_brief.brief_id,
+                target_currency=target_currency,
+                buyer_fx_overrides=buyer_fx_overrides,
+                include_ai_narrative=True,
+            )
+    except Exception as exc:
+        st.error(f"Could not assemble Sourcing Decision Brief: {exc}")
+        return
+
+    # 1. Lifecycle Stage & Executive Verdict Banner
+    st.markdown("#### 1. Executive Verdict & Stage")
+    total_candidates = len(decision_brief.candidate_assessments)
+    gate_passed_count = sum(
+        1 for a in decision_brief.candidate_assessments
+        if a.overall_gate_status == DecisionGateStatus.PASSED
+    )
+    rfq_count = sum(1 for a in decision_brief.candidate_assessments if a.rfq_id is not None)
+    quotes_count = sum(1 for a in decision_brief.candidate_assessments if a.quotation_summary is not None)
+    compliant_quotes = sum(
+        1 for a in decision_brief.candidate_assessments
+        if a.quotation_summary is not None and a.quotation_summary.mandatory_technical_met
+    )
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Lifecycle Stage", decision_brief.lifecycle_stage.value)
+    m2.metric("Gate-Passed / Total", f"{gate_passed_count}/{total_candidates}")
+    m3.metric("RFQs / Quotations", f"{rfq_count} / {quotes_count}")
+    m4.metric("Compliant Quotes", f"{compliant_quotes}/{quotes_count}")
+
+    if decision_brief.has_compliant_candidate and decision_brief.strongest_fit_company_name:
+        st.success(
+            f"**Strongest Conditional Fit:** {decision_brief.strongest_fit_company_name} "
+            f"(`{decision_brief.strongest_fit_supplier_id}`) — {decision_brief.strongest_fit_basis}"
+        )
+    else:
+        st.warning(
+            f"**No Compliant Candidate Identified:** {decision_brief.strongest_fit_basis}"
+        )
+
+    if decision_brief.screening_top_company_name or decision_brief.quotation_recommended_company_name:
+        scr_note = (
+            f"Screening #1: **{decision_brief.screening_top_company_name}** ({decision_brief.screening_top_score:.1f}/100)"
+            if decision_brief.screening_top_company_name and decision_brief.screening_top_score is not None
+            else "Screening #1: None"
+        )
+        qt_note = (
+            f"Quotation Primary Recommendation: **{decision_brief.quotation_recommended_company_name}**"
+            if decision_brief.quotation_recommended_company_name
+            else "Quotation Recommendation: None yet"
+        )
+        st.info(f"🔎 {scr_note} &nbsp;|&nbsp; 📄 {qt_note}")
+
+    if decision_brief.fx_disclosures:
+        st.caption(
+            f"💱 **FX Disclosures ({decision_brief.target_currency}):** "
+            + "; ".join(decision_brief.fx_disclosures)
+        )
+    if decision_brief.incomplete_cost_disclosure:
+        st.caption(f"ℹ️ **Landed Cost Completeness:** {decision_brief.incomplete_cost_disclosure}")
+
+    # 2. Optional AI / Deterministic Narrative + Markdown Export
+    st.markdown("#### 2. Executive Brief Narrative & Export")
+    if decision_brief.executive_narrative:
+        st.markdown(decision_brief.executive_narrative)
+    st.caption(
+        f"Narrative Provenance: `{decision_brief.narrative_provenance.value}` | "
+        f"Engine / Model: `{decision_brief.model_used}`"
+    )
+    md_payload = format_decision_brief_markdown(decision_brief)
+    st.download_button(
+        label="⬇️ Download Decision Brief (.md)",
+        data=md_payload,
+        file_name=f"decision_brief_{decision_brief.brief_id}.md",
+        mime="text/markdown",
+        key="download_decision_brief_md",
+        width="stretch",
+    )
+
+    if not decision_brief.candidate_assessments:
+        st.info("No candidate suppliers are currently recorded for this sourcing brief.")
+        st.warning(f"⚖️ **Human Approval & Governance Notice:** {decision_brief.governance_notice}")
+        return
+
+    # 3. Screening Rank vs Quotation Rank Table
+    st.markdown("#### 3. Screening Rank vs. Quotation Comparison Summary")
+    summary_rows = []
+    for assess in decision_brief.candidate_assessments:
+        ev = assess.evidence_summary
+        ev_label = (
+            f"{ev.verified_count}/{ev.total_categories} Verified"
+            if ev.assessed
+            else "NOT ASSESSED"
+        )
+        q = assess.quotation_summary
+        summary_rows.append({
+            "Supplier": f"{assess.company_name} [Synthetic]" if assess.is_synthetic else assess.company_name,
+            "Screening Rank": f"#{assess.screening_rank}" if assess.screening_rank is not None else "N/A",
+            "Screening Score": f"{assess.screening_score:.1f}/100" if assess.screening_score is not None else "N/A",
+            "Mandatory Gate": assess.overall_gate_status.value,
+            "Quotation Recommendation": (q.recommendation_type or q.status) if q else "None",
+            f"Normalized Landed Unit Cost ({decision_brief.target_currency})": (
+                f"{q.normalized_landed_unit_cost:,.4f}"
+                if q and q.normalized_landed_unit_cost is not None
+                else ("Incomplete" if q else "—")
+            ),
+            "Technical Compliance": ("Compliant" if q.mandatory_technical_met else "Non-Compliant") if q else "—",
+            "Evidence Register": ev_label,
+            "Shortlist / RFQ": f"{assess.shortlist_status or 'None'} / {assess.rfq_status or 'None'}",
+        })
+    st.dataframe(pd.DataFrame(summary_rows), width="stretch", hide_index=True)
+
+    # 4-8. Candidate-by-candidate Mandatory Gates, Evidence Breakdown, Missing Info, Risks
+    st.markdown("#### 4. Mandatory Technical & Commercial Gates, Evidence & Risks")
+    for idx, assess in enumerate(decision_brief.candidate_assessments):
+        gate_badge = {
+            DecisionGateStatus.PASSED: "🟢 PASSED",
+            DecisionGateStatus.NEEDS_REVIEW: "🟡 NEEDS_REVIEW",
+            DecisionGateStatus.FAILED: "🔴 FAILED",
+            DecisionGateStatus.NOT_ASSESSED: "⚪ NOT_ASSESSED",
+        }.get(assess.overall_gate_status, assess.overall_gate_status.value)
+
+        header = (
+            f"{gate_badge} | {assess.company_name} "
+            f"(Screening #{assess.screening_rank or '?'} — "
+            f"{f'{assess.screening_score:.1f}/100' if assess.screening_score is not None else 'N/A'})"
+        )
+        with st.expander(header, expanded=(idx < 2 or assess.supplier_id == decision_brief.strongest_fit_supplier_id)):
+            st.caption(
+                f"Supplier ID: `{assess.supplier_id}` | Evaluation ID: `{assess.evaluation_id or 'N/A'}` | "
+                f"Scoring Run: `{assess.scoring_run_id or 'N/A'}` | RFQ: `{assess.rfq_id or 'None'}`"
+            )
+            if assess.domain_mismatch_reason:
+                st.error(f"🚨 **Domain Quality Alert:** {assess.domain_mismatch_reason}")
+
+            # Mandatory gates table
+            st.markdown("**Mandatory Requirements & Technical Compliance**")
+            if assess.mandatory_requirements:
+                gate_rows = [
+                    {
+                        "Requirement": req.requirement,
+                        "Gate Status": req.status.value,
+                        "Evidence / Source": req.source,
+                        "Detail": req.detail,
+                    }
+                    for req in assess.mandatory_requirements
+                ]
+                st.dataframe(pd.DataFrame(gate_rows), width="stretch", hide_index=True)
+            else:
+                st.caption("No explicit mandatory requirements recorded on brief.")
+
+            # Evidence status summary
+            ev = assess.evidence_summary
+            st.markdown("**Evidence & Trust Summary**")
+            if not ev.assessed:
+                st.info("Evidence status: **NOT ASSESSED** (0 persisted rows in Evidence & Trust register).")
+            else:
+                st.write(
+                    f"VERIFIED: **{ev.verified_count}** | SELF_REPORTED: **{ev.self_reported_count}** | "
+                    f"UNVERIFIED: **{ev.unverified_count}** | MISSING: **{ev.missing_count}** | "
+                    f"NOT ASSESSED: **{ev.not_assessed_count}**"
+                )
+            ev_rows = [
+                {
+                    "Category": item.category,
+                    "Status": item.status.value,
+                    "Evidence ID": item.evidence_id or "—",
+                    "Claim": item.claim,
+                    "Source": item.source_name or "—",
+                }
+                for item in ev.items
+            ]
+            st.dataframe(pd.DataFrame(ev_rows), width="stretch", hide_index=True)
+
+            # Missing Info & Unverified Claims
+            col_miss, col_unv = st.columns(2)
+            with col_miss:
+                st.markdown("**Missing Information (Not Failure)**")
+                if assess.missing_information:
+                    for item in assess.missing_information:
+                        st.markdown(f"- {item}")
+                else:
+                    st.caption("None flagged.")
+            with col_unv:
+                st.markdown("**Unverified / Self-Reported Claims**")
+                if assess.unverified_claims:
+                    for item in assess.unverified_claims:
+                        st.markdown(f"- {item}")
+                else:
+                    st.caption("None flagged.")
+
+            # Commercial & Technical Risks
+            st.markdown("**Commercial, Technical & Evidence Risks**")
+            if assess.risks:
+                for r in assess.risks:
+                    st.markdown(f"- **[{r.severity} | {r.category}]** {r.description} *({r.source})*")
+            else:
+                st.caption("No candidate-level risks recorded.")
+
+    # 9. Prioritized Next Buyer Actions
+    st.markdown("#### 5. Prioritized Next Buyer Actions")
+    if decision_brief.next_actions:
+        action_rows = [
+            {
+                "Priority": f"P{act.priority}",
+                "Recommended Action": act.action,
+                "Target Workflow": act.target_view,
+                "Rationale": act.rationale,
+            }
+            for act in decision_brief.next_actions
+        ]
+        st.dataframe(pd.DataFrame(action_rows), width="stretch", hide_index=True)
+    else:
+        st.info("No open follow-up actions required.")
+
+    # 10. Governance & Human Approval Notice
+    st.markdown("#### 6. Human Approval & Governance Notice")
+    st.warning(f"⚖️ {decision_brief.governance_notice}")
+

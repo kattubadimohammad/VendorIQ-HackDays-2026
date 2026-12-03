@@ -32,6 +32,9 @@ from core.models import (
     ExtractedSourcingRequirements,
     CopilotRecommendation,
     CopilotQueryResponse,
+    DecisionGateStatus,
+    DecisionLifecycleStage,
+    SourcingDecisionBrief,
 )
 from core.provenance import ProvenanceClassification
 from db.repository import VendorIQRepository
@@ -240,8 +243,8 @@ class AISourcingCopilot:
         else:
             evals = self.evaluation_engine.evaluate_and_rank_batch(
                 suppliers=suppliers,
-                target_industry=brief.criteria.target_industries[0] if brief.criteria.target_industries else "Packaging and Containers Manufacturing",
-                target_country=brief.criteria.target_geographies[0] if brief.criteria.target_geographies else "India",
+                target_industries=brief.criteria.target_industries or ["Packaging and Containers Manufacturing"],
+                target_geographies=brief.criteria.target_geographies or ["India"],
                 persist_to_db=True,
                 brief_id=brief.brief_id,
             )
@@ -630,3 +633,184 @@ class AISourcingCopilot:
         lines.append("")
         lines.append("Scores are deterministic screening assessments, not supplier certifications, verified production capacity, or award decisions.")
         return "\n".join(lines)
+
+    # =========================================================================
+    # 5. Phase B: AI Sourcing Decision Brief Narrative Synthesis
+    # =========================================================================
+
+    def synthesize_decision_brief_narrative(
+        self,
+        decision_brief: SourcingDecisionBrief,
+    ) -> SourcingDecisionBrief:
+        """
+        Produce an executive decision narrative grounded solely in a deterministic
+        SourcingDecisionBrief. Never modifies scores, rankings, gates, or DB state.
+        """
+        deterministic_text = self._build_deterministic_decision_brief_narrative(decision_brief)
+
+        if not self.is_online:
+            return decision_brief.model_copy(
+                update={
+                    "executive_narrative": deterministic_text,
+                    "narrative_provenance": ProvenanceClassification.AI_ASSESSMENT,
+                    "model_used": "Deterministic Decision Brief Engine (Offline Mode)",
+                }
+            )
+
+        try:
+            ai_narrative = self._synthesize_decision_brief_with_gemini(decision_brief)
+            if not ai_narrative or not ai_narrative.strip():
+                raise ValueError("Empty narrative returned by Gemini.")
+            return decision_brief.model_copy(
+                update={
+                    "executive_narrative": ai_narrative.strip(),
+                    "narrative_provenance": ProvenanceClassification.AI_ASSESSMENT,
+                    "model_used": self.model_name,
+                }
+            )
+        except Exception as exc:
+            logger.warning(
+                "Gemini decision brief synthesis failed; falling back to deterministic narrative: %s",
+                exc,
+            )
+            return decision_brief.model_copy(
+                update={
+                    "executive_narrative": deterministic_text,
+                    "narrative_provenance": ProvenanceClassification.AI_ASSESSMENT,
+                    "model_used": f"Deterministic Decision Brief Engine (Fallback: {type(exc).__name__})",
+                }
+            )
+
+    def _synthesize_decision_brief_with_gemini(
+        self,
+        decision_brief: SourcingDecisionBrief,
+    ) -> str:
+        """Call Gemini using strictly serialized facts from SourcingDecisionBrief."""
+        payload = decision_brief.model_dump(mode="json")
+        # Exclude narrative/governance boilerplate duplication from input prompt
+        payload.pop("executive_narrative", None)
+        prompt = (
+            "Write a concise, buyer-ready executive narrative summarizing ONLY the verified "
+            "facts, deterministic gates, evidence statuses, risks, and next actions inside this JSON "
+            "SourcingDecisionBrief.\n\n"
+            "STRICT RULES:\n"
+            "1. Cite ONLY suppliers, ranks, scores, landed costs, currencies, IDs, and risks in the JSON.\n"
+            "2. Keep supplier screening rank strictly separate from quotation rank and landed cost.\n"
+            "3. Distinguish missing information / unverified claims from confirmed constraint failures.\n"
+            "4. Clearly state when no candidate meets all mandatory gates.\n"
+            "5. State explicitly that recommendation is a conditional fit, not a final award approval or PO.\n"
+            "6. Never invent certifications, OTR/MVTR numbers, FX rates, or supplier claims.\n\n"
+            f"SOURCING_DECISION_BRIEF_JSON:\n{json.dumps(payload, indent=2)}"
+        )
+        response = self.client.models.generate_content(
+            model=self.model_name,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=_COPILOT_SYSTEM_INSTRUCTION,
+                temperature=0.1,
+            ),
+        )
+        return response.text or ""
+
+    def _build_deterministic_decision_brief_narrative(
+        self,
+        decision_brief: SourcingDecisionBrief,
+    ) -> str:
+        """Build a transparent, zero-hallucination offline executive narrative."""
+        lines: List[str] = [
+            f"**Executive Verdict ({decision_brief.lifecycle_stage.value}):** {decision_brief.strongest_fit_basis}",
+            "",
+        ]
+
+        if decision_brief.has_compliant_candidate and decision_brief.strongest_fit_company_name:
+            strongest = next(
+                (
+                    a for a in decision_brief.candidate_assessments
+                    if a.supplier_id == decision_brief.strongest_fit_supplier_id
+                ),
+                None,
+            )
+            details = []
+            if strongest is not None:
+                if strongest.screening_rank is not None and strongest.screening_score is not None:
+                    details.append(
+                        f"screening #{strongest.screening_rank} ({strongest.screening_score:.1f}/100)"
+                    )
+                if strongest.quotation_summary is not None:
+                    q = strongest.quotation_summary
+                    q_cost = (
+                        f"{q.normalized_landed_unit_cost:,.4f} {q.target_currency} landed/unit"
+                        if q.normalized_landed_unit_cost is not None
+                        else "incomplete landed cost"
+                    )
+                    details.append(f"quotation ({q.recommendation_type or q.status}, {q_cost})")
+                ev = strongest.evidence_summary
+                ev_note = (
+                    f"{ev.verified_count}/{ev.total_categories} verified evidence categories"
+                    if ev.assessed
+                    else "evidence NOT ASSESSED"
+                )
+                details.append(ev_note)
+            detail_str = "; ".join(details) if details else "meets mandatory screening criteria"
+            lines.append(
+                f"- **Strongest Conditional Fit:** {decision_brief.strongest_fit_company_name} "
+                f"({detail_str})."
+            )
+        else:
+            lines.append(
+                "- **Strongest Conditional Fit:** None — zero evaluated suppliers satisfy all mandatory gates."
+            )
+
+        failed_suppliers = [
+            a for a in decision_brief.candidate_assessments
+            if a.overall_gate_status == DecisionGateStatus.FAILED
+        ]
+        if failed_suppliers:
+            failed_names = ", ".join(a.company_name for a in failed_suppliers[:5])
+            lines.append(
+                f"- **Mandatory Gate Exclusions ({len(failed_suppliers)}):** {failed_names} failed one or more non-compensable constraints."
+            )
+
+        needs_review = [
+            a for a in decision_brief.candidate_assessments
+            if a.overall_gate_status in (DecisionGateStatus.NEEDS_REVIEW, DecisionGateStatus.NOT_ASSESSED)
+        ]
+        if needs_review:
+            review_names = ", ".join(a.company_name for a in needs_review[:5])
+            lines.append(
+                f"- **Needs Human Verification ({len(needs_review)}):** {review_names} have unverified claims, missing data, or unassessed evidence (missing data is not treated as failure)."
+            )
+
+        quotes_count = sum(1 for a in decision_brief.candidate_assessments if a.quotation_summary is not None)
+        compliant_quotes = sum(
+            1
+            for a in decision_brief.candidate_assessments
+            if a.quotation_summary is not None and a.quotation_summary.mandatory_technical_met
+        )
+        rfq_count = sum(1 for a in decision_brief.candidate_assessments if a.rfq_id is not None)
+
+        if decision_brief.lifecycle_stage in (
+            DecisionLifecycleStage.QUOTATION_EVALUATION,
+            DecisionLifecycleStage.QUOTATION_ACCEPTED_AWAITING_AWARD,
+        ):
+            lines.append(
+                f"- **Quotation Coverage:** {quotes_count} quotation(s) evaluated in {decision_brief.target_currency}; "
+                f"{compliant_quotes} technically compliant."
+            )
+        elif rfq_count > 0:
+            lines.append(
+                f"- **RFQ Progress:** {rfq_count} RFQ(s) generated across {len(decision_brief.candidate_assessments)} evaluated supplier(s); awaiting quotation comparison."
+            )
+        else:
+            lines.append(
+                f"- **Screening Scope:** {len(decision_brief.candidate_assessments)} candidate(s) evaluated deterministically; no RFQs or quotations recorded yet."
+            )
+
+        if decision_brief.next_actions:
+            top_actions = "; ".join(a.action for a in decision_brief.next_actions[:3])
+            lines.append(f"- **Priority Buyer Actions:** {top_actions}.")
+
+        lines.append("")
+        lines.append(decision_brief.governance_notice)
+        return "\n".join(lines)
+
