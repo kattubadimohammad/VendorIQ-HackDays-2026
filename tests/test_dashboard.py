@@ -239,14 +239,17 @@ class TestLiveDashboardIntegration:
     def test_credit_reconciliation_and_system_status(self):
         """Phase 7.1: Verify credit reconciliation (0.6 API credits, $0.00 USD) and local read status."""
         from ui.views.evidence_view import render_evidence_view
+        import app
         import inspect
 
         source_code = inspect.getsource(render_evidence_view)
+        app_source = inspect.getsource(app.main)
         # Confirm 0.6 API credits is displayed and 20 credits is removed
         assert "0.6 API Credits" in source_code
         assert "20 credits" not in source_code
         assert "0.00 USD" in source_code
-        assert "Local SQLite read mode" in source_code
+        assert "No active API calls from this local read-only dashboard session" in source_code
+        assert "Local SQLite Read Mode" in app_source
 
     def test_app_module_import_and_app_mode_type(self):
         """Verify app module imports cleanly and settings.APP_MODE handles string type without error."""

@@ -114,6 +114,47 @@ class CurrencyNormalizationService:
         self._overrides[key] = rec
         return rec
 
+    @staticmethod
+    def _resolve_override_direction(
+        override: ExchangeRateRecord,
+        from_currency: str,
+        to_currency: str,
+    ) -> Optional[str]:
+        """Return 'direct' if base->target matches from->to, 'inverse' if reversed, else None."""
+        ob = override.base_currency.upper().strip()
+        ot = override.target_currency.upper().strip()
+        f_curr = from_currency.upper().strip()
+        t_curr = to_currency.upper().strip()
+        if ob == f_curr and ot == t_curr:
+            return "direct"
+        if ob == t_curr and ot == f_curr:
+            return "inverse"
+        return None
+
+    def _get_usd_pivot_rate(self, currency: str) -> Optional[ExchangeRateRecord]:
+        """Return USD->currency rate preferring explicit USD-pair overrides over benchmarks."""
+        curr = currency.upper().strip()
+        if curr == "USD":
+            return self.get_benchmark_rate("USD")
+        direct_key = f"USD:{curr}"
+        if direct_key in self._overrides and self._overrides[direct_key].rate:
+            return self._overrides[direct_key]
+        inv_key = f"{curr}:USD"
+        if inv_key in self._overrides and self._overrides[inv_key].rate and self._overrides[inv_key].rate > 0:
+            inv = self._overrides[inv_key]
+            return ExchangeRateRecord(
+                base_currency="USD",
+                target_currency=curr,
+                rate=round(1.0 / inv.rate, 10),
+                source=f"Inverted {inv.source}",
+                effective_date=inv.effective_date,
+                rate_type=ExchangeRateType.BUYER_OVERRIDE,
+                is_outdated=inv.is_outdated,
+                is_buyer_override=True,
+                notes=f"Calculated as 1 / {inv.rate} from registered override.",
+            )
+        return self.get_benchmark_rate(curr)
+
     def get_rate_record(
         self,
         from_currency: str,
@@ -140,8 +181,14 @@ class CurrencyNormalizationService:
                 notes="Zero conversion required."
             )
 
-        # 1. Custom override passed explicitly
+        # 1. Custom override passed explicitly (direct or inverted pair)
         if custom_override and custom_override.rate and custom_override.rate > 0:
+            direction = self._resolve_override_direction(custom_override, f_curr, t_curr)
+            if direction is None:
+                raise DataValidationError(
+                    f"Custom FX override ({custom_override.base_currency}:{custom_override.target_currency}) "
+                    f"does not match conversion pair ({f_curr}->{t_curr})."
+                )
             return custom_override
 
         # 2. Registered buyer override
@@ -157,7 +204,7 @@ class CurrencyNormalizationService:
                 return ExchangeRateRecord(
                     base_currency=f_curr,
                     target_currency=t_curr,
-                    rate=round(1.0 / inv.rate, 6),
+                    rate=round(1.0 / inv.rate, 10),
                     source=f"Inverted {inv.source}",
                     effective_date=inv.effective_date,
                     rate_type=ExchangeRateType.BUYER_OVERRIDE,
@@ -166,25 +213,32 @@ class CurrencyNormalizationService:
                     notes=f"Calculated as 1 / {inv.rate} from registered override."
                 )
 
-        # 3. Benchmark rates (via USD pivot)
-        rec_from = self.get_benchmark_rate(f_curr)
-        rec_to = self.get_benchmark_rate(t_curr)
+        # 3. Rates via USD pivot (honoring registered USD-pair overrides if present)
+        rec_from = self._get_usd_pivot_rate(f_curr)
+        rec_to = self._get_usd_pivot_rate(t_curr)
 
         if rec_from and rec_to and rec_from.rate and rec_to.rate:
             # 1 USD = rec_from.rate FROM, 1 USD = rec_to.rate TO
             # Rate FROM to TO = (1 / rec_from.rate) * rec_to.rate = rec_to.rate / rec_from.rate
-            effective_rate = round(rec_to.rate / rec_from.rate, 6)
+            effective_rate = round(rec_to.rate / rec_from.rate, 10)
             is_outdated = rec_from.is_outdated or rec_to.is_outdated
+            uses_override = rec_from.is_buyer_override or rec_to.is_buyer_override
+            rate_type = ExchangeRateType.BUYER_OVERRIDE if uses_override else ExchangeRateType.BENCHMARK
+            source = (
+                f"Buyer Override Pivot ({rec_from.source}; {rec_to.source})"
+                if uses_override
+                else BENCHMARK_SOURCE
+            )
             return ExchangeRateRecord(
                 base_currency=f_curr,
                 target_currency=t_curr,
                 rate=effective_rate,
-                source=BENCHMARK_SOURCE,
-                effective_date=BENCHMARK_EFFECTIVE_DATE,
-                rate_type=ExchangeRateType.BENCHMARK,
+                source=source,
+                effective_date=BENCHMARK_EFFECTIVE_DATE if not uses_override else str(date.today()),
+                rate_type=rate_type,
                 is_outdated=is_outdated,
-                is_buyer_override=False,
-                notes=f"Derived from benchmark rates: 1 USD = {rec_from.rate} {f_curr}, 1 USD = {rec_to.rate} {t_curr}."
+                is_buyer_override=uses_override,
+                notes=f"Derived via USD pivot: 1 USD = {rec_from.rate} {f_curr}, 1 USD = {rec_to.rate} {t_curr}."
             )
 
         # 4. Unavailable
@@ -224,24 +278,31 @@ class CurrencyNormalizationService:
             return None, rec, expl
 
         # High-precision calculation avoiding inversion rounding artifacts
-        if custom_override and custom_override.rate and custom_override.rate > 0:
-            converted = round(amount * custom_override.rate, 4)
+        if f_curr == t_curr:
+            converted = round(amount, 4)
+        elif custom_override and custom_override.rate and custom_override.rate > 0:
+            direction = self._resolve_override_direction(custom_override, f_curr, t_curr)
+            if direction == "direct":
+                converted = round(amount * custom_override.rate, 4)
+            else:
+                converted = round(amount / custom_override.rate, 4)
         elif f"{f_curr}:{t_curr}" in self._overrides:
             converted = round(amount * self._overrides[f"{f_curr}:{t_curr}"].rate, 4)
         elif f"{t_curr}:{f_curr}" in self._overrides:
             converted = round(amount / self._overrides[f"{t_curr}:{f_curr}"].rate, 4)
         else:
-            rec_from = self.get_benchmark_rate(f_curr)
-            rec_to = self.get_benchmark_rate(t_curr)
+            rec_from = self._get_usd_pivot_rate(f_curr)
+            rec_to = self._get_usd_pivot_rate(t_curr)
             if rec_from and rec_to and rec_from.rate and rec_to.rate:
                 converted = round((amount / rec_from.rate) * rec_to.rate, 4)
             else:
                 converted = round(amount * rec.rate, 4)
 
         outdated_warning = " [WARNING: Rate is older than 60 days]" if rec.is_outdated else ""
+        rate_str = f"1 {rec.base_currency} = {rec.rate} {rec.target_currency}"
         expl = (
             f"Converted {amount:.4f} {f_curr} to {converted:.4f} {t_curr} at rate {rec.rate} "
-            f"({rec.source}, Date: {rec.effective_date}){outdated_warning}."
+            f"({rate_str}; {rec.source}, Date: {rec.effective_date}){outdated_warning}."
         )
         return converted, rec, expl
 
@@ -445,6 +506,17 @@ class QuotationComparisonEngine:
                 comparison_notes="No supplier quotations available for comparison under this brief.",
             )
 
+        # Build isolated FX service for this comparison when buyer_fx_overrides are provided
+        # so cross-currency pivots also honor USD-pair overrides without mutating self.fx_service.
+        active_fx_service = self.fx_service
+        if buyer_fx_overrides:
+            active_fx_service = CurrencyNormalizationService(max_age_days=self.fx_service.max_age_days)
+            active_fx_service._overrides = dict(self.fx_service._overrides)
+            for ov in buyer_fx_overrides.values():
+                if ov and ov.rate and ov.rate > 0:
+                    key = f"{ov.base_currency.upper().strip()}:{ov.target_currency.upper().strip()}"
+                    active_fx_service._overrides[key] = ov
+
         # Phase 1: Normalize and evaluate each individual quotation
         for quote in quotations:
             comm = quote.commercial
@@ -454,9 +526,19 @@ class QuotationComparisonEngine:
             # 1. Currency Normalization for Base Unit Price
             custom_fx = None
             if buyer_fx_overrides:
-                custom_fx = buyer_fx_overrides.get(q_curr) or buyer_fx_overrides.get(f"{q_curr}:{t_curr}")
+                candidates = [
+                    buyer_fx_overrides.get(f"{q_curr}:{t_curr}"),
+                    buyer_fx_overrides.get(f"{t_curr}:{q_curr}"),
+                    buyer_fx_overrides.get(q_curr),
+                    buyer_fx_overrides.get(t_curr),
+                    *buyer_fx_overrides.values(),
+                ]
+                for cand in candidates:
+                    if cand and CurrencyNormalizationService._resolve_override_direction(cand, q_curr, t_curr):
+                        custom_fx = cand
+                        break
 
-            norm_base_price, fx_rec, fx_expl = self.fx_service.convert_amount(
+            norm_base_price, fx_rec, fx_expl = active_fx_service.convert_amount(
                 amount=comm.quoted_unit_price,
                 from_currency=q_curr,
                 to_currency=t_curr,

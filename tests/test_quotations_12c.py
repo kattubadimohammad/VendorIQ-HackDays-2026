@@ -212,6 +212,146 @@ class TestCurrencyNormalizationService:
         assert "unavailable" in expl.lower()
         assert "cannot be normalized" in expl.lower()
 
+    def test_custom_override_direct_and_inverse_conversion_and_rounding_parity(self):
+        """
+        Regression test:
+        - Direct custom_override (USD->INR @ 85.0) multiplies cleanly (1.50 USD -> 127.5000 INR).
+        - Inverse custom_override (USD:INR @ 85.0 applied to INR->USD) divides cleanly
+          (142.00 INR -> 1.6706 USD, never multiplying to 12,070.00 USD).
+        - Benchmark inverse conversion (142.00 INR -> USD @ 84.50) produces identical 4-decimal
+          values (1.6805 USD) across convert_amount and calculate_landed_cost.
+        - Mismatched custom_override currency pair raises DataValidationError.
+        """
+        fx = CurrencyNormalizationService()
+        usd_inr_override = ExchangeRateRecord(
+            base_currency="USD",
+            target_currency="INR",
+            rate=85.0,
+            source="Buyer Override by QA Lead",
+            effective_date="2026-12-03",
+            rate_type=ExchangeRateType.BUYER_OVERRIDE,
+            is_outdated=False,
+            is_buyer_override=True,
+            notes="Forward contract rate",
+        )
+
+        # 1. Direct: USD -> INR using USD:INR override
+        direct_amt, direct_rec, _ = fx.convert_amount(1.50, "USD", "INR", custom_override=usd_inr_override)
+        assert direct_amt == 127.5000
+        assert direct_rec.rate == 85.0
+
+        # 2. Inverse: INR -> USD using USD:INR override
+        inv_amt, inv_rec, _ = fx.convert_amount(142.0, "INR", "USD", custom_override=usd_inr_override)
+        assert inv_amt == round(142.0 / 85.0, 4)  # 1.6706
+        assert inv_amt == 1.6706
+
+        # 3. Comparison engine parity (base price vs DDP landed cost) for both inverse and benchmark
+        brief = SourcingBrief(
+            brief_id="BRIEF-FX-PARITY",
+            title="Barrier Film Packaging Sourcing",
+            buyer_organization="QA Corp",
+            description="High barrier packaging films",
+            criteria=SourcingCriteria(
+                target_industries=["Flexible Packaging"],
+                target_geographies=["India"],
+            ),
+        )
+        quote_inr = SupplierQuotation(
+            quotation_id="QUOTE-FX-INR",
+            rfq_id="RFQ-FX-1",
+            supplier_id="SUPP-FX-1",
+            brief_id="BRIEF-FX-PARITY",
+            company_name="FX Test Films",
+            version=1,
+            status=QuotationStatus.UNDER_REVIEW,
+            commercial=QuotationCommercialData(
+                quoted_currency="INR",
+                quoted_unit_price=142.0,
+                quoted_quantity=50000,
+                min_order_quantity=10000,
+                lead_time_weeks=4,
+                payment_terms="Net 30 days",
+                incoterms=Incoterm.DDP,
+                is_freight_included=True,
+                is_tax_included=True,
+            ),
+            compliance=QuotationTechnicalCompliance(
+                product_category="Flexible Packaging",
+                structure_description="PET / EVOH / PE high barrier film",
+                otr_value="0.8 cc/m2/day",
+                has_tds_document=True,
+                mandatory_requirements_met=True,
+            ),
+        )
+        quote_usd = SupplierQuotation(
+            quotation_id="QUOTE-FX-USD",
+            rfq_id="RFQ-FX-2",
+            supplier_id="SUPP-FX-2",
+            brief_id="BRIEF-FX-PARITY",
+            company_name="FX USD Films",
+            version=1,
+            status=QuotationStatus.UNDER_REVIEW,
+            commercial=QuotationCommercialData(
+                quoted_currency="USD",
+                quoted_unit_price=1.50,
+                quoted_quantity=50000,
+                min_order_quantity=10000,
+                lead_time_weeks=4,
+                payment_terms="Net 30 days",
+                incoterms=Incoterm.DDP,
+                is_freight_included=True,
+                is_tax_included=True,
+            ),
+            compliance=QuotationTechnicalCompliance(
+                product_category="Flexible Packaging",
+                structure_description="PET / EVOH / PE high barrier film",
+                otr_value="0.8 cc/m2/day",
+                has_tds_document=True,
+                mandatory_requirements_met=True,
+            ),
+        )
+
+        engine = QuotationComparisonEngine()
+        # Benchmark INR -> USD
+        matrix_bench = engine.compare_quotations([quote_inr], brief, target_currency="USD")
+        row_bench = matrix_bench.rows[0]
+        assert row_bench.normalized_base_unit_price == 1.6805
+        assert row_bench.normalized_landed_unit_cost == 1.6805
+
+        # UI-style buyer_fx_overrides={"INR": USD:INR(85.0)} when target is USD (inverse)
+        matrix_inv = engine.compare_quotations(
+            [quote_inr], brief, target_currency="USD", buyer_fx_overrides={"INR": usd_inr_override}
+        )
+        row_inv = matrix_inv.rows[0]
+        assert row_inv.normalized_base_unit_price == 1.6706
+        assert row_inv.normalized_landed_unit_cost == 1.6706
+
+        # UI-style buyer_fx_overrides={"INR": USD:INR(85.0)} when target is INR (direct for USD quote)
+        matrix_dir = engine.compare_quotations(
+            [quote_usd], brief, target_currency="INR", buyer_fx_overrides={"INR": usd_inr_override}
+        )
+        row_dir = matrix_dir.rows[0]
+        assert row_dir.normalized_base_unit_price == 127.5000
+        assert row_dir.normalized_landed_unit_cost == 127.5000
+
+        # Cross-currency pivot: EUR quote compared in INR with USD:INR=85.0 override
+        quote_eur = quote_usd.model_copy(deep=True)
+        quote_eur.quotation_id = "QUOTE-FX-EUR"
+        quote_eur.supplier_id = "SUPP-FX-3"
+        quote_eur.commercial.quoted_currency = "EUR"
+        quote_eur.commercial.quoted_unit_price = 1.38
+        matrix_cross = engine.compare_quotations(
+            [quote_eur], brief, target_currency="INR", buyer_fx_overrides={"INR": usd_inr_override}
+        )
+        row_cross = matrix_cross.rows[0]
+        expected_eur_to_inr = round((1.38 / 0.92) * 85.0, 4)  # 127.5000 INR
+        assert row_cross.normalized_base_unit_price == expected_eur_to_inr
+        assert row_cross.normalized_landed_unit_cost == expected_eur_to_inr
+
+        # 4. Mismatched currency pair override must fail explicitly
+        with pytest.raises(DataValidationError):
+            fx.convert_amount(100.0, "EUR", "GBP", custom_override=usd_inr_override)
+
 
 # =============================================================================
 # 2. LANDED COST COMPARISON TESTS
