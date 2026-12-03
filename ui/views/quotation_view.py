@@ -317,8 +317,10 @@ def render_quotation_view(
                     m_inco = st.selectbox("Incoterms", [i.value for i in Incoterm], index=1)
                 with mc_col3:
                     m_pay = st.text_input("Payment Terms", value="", placeholder="Enter supplier-quoted payment terms")
-                    m_freight = st.number_input("Freight Charges (if separate)", min_value=0.0, value=0.0, step=100.0, help="Leave at 0 when not provided; it will be stored as missing, not confirmed zero.")
-                    m_taxes = st.number_input("Duties / Taxes (if separate)", min_value=0.0, value=0.0, step=100.0, help="Leave at 0 when not provided; it will be stored as missing, not confirmed zero.")
+                    m_freight = st.number_input("Freight Charges (if separate)", min_value=0.0, value=0.0, step=100.0, help="Enter a positive amount when quoted. Use the confirmation checkbox below only when the supplier explicitly confirms zero separate freight.")
+                    m_freight_zero_confirmed = st.checkbox("Supplier explicitly confirms zero separate freight", value=False)
+                    m_taxes = st.number_input("Duties / Taxes (if separate)", min_value=0.0, value=0.0, step=100.0, help="Enter a positive amount when quoted. Use the confirmation checkbox below only when the supplier explicitly confirms zero duties/taxes.")
+                    m_taxes_zero_confirmed = st.checkbox("Supplier explicitly confirms zero duties / taxes", value=False)
 
                 st.markdown("##### Technical Specifications")
                 mt_col1, mt_col2 = st.columns(2)
@@ -349,8 +351,8 @@ def render_quotation_view(
                         lead_time_weeks=int(m_lead),
                         payment_terms=m_pay,
                         incoterms=Incoterm(m_inco),
-                        freight_charges=m_freight if m_freight > 0 else None,
-                        taxes_and_duties=m_taxes if m_taxes > 0 else None,
+                        freight_charges=(m_freight if m_freight > 0 else 0.0 if m_freight_zero_confirmed else None),
+                        taxes_and_duties=(m_taxes if m_taxes > 0 else 0.0 if m_taxes_zero_confirmed else None),
                         is_freight_included=(m_inco in ("CIF", "DDP")),
                         is_tax_included=(m_inco == "DDP"),
                     )
