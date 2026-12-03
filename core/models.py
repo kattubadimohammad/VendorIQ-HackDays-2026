@@ -1338,3 +1338,168 @@ class QuotationComparisonMatrix(BaseModel):
             "Zero automated purchase orders or contract commitments are generated."
         )
     )
+
+
+# ===========================================================================
+# Phase B: AI Sourcing Decision Brief Models (In-Memory Response/View Models)
+# ===========================================================================
+
+class DecisionEvidenceStatus(str, Enum):
+    """Evidence status vocabulary preserved in Decision Briefs, including unassessed state."""
+    VERIFIED = "VERIFIED"
+    SELF_REPORTED = "SELF_REPORTED"
+    UNVERIFIED = "UNVERIFIED"
+    MISSING = "MISSING"
+    NOT_ASSESSED = "NOT ASSESSED"
+
+
+class DecisionGateStatus(str, Enum):
+    """Mandatory requirement gate status."""
+    PASSED = "PASSED"
+    NEEDS_REVIEW = "NEEDS_REVIEW"
+    FAILED = "FAILED"
+    NOT_ASSESSED = "NOT_ASSESSED"
+
+
+class DecisionLifecycleStage(str, Enum):
+    """Current sourcing workflow stage covered by the Decision Brief."""
+    PRE_RFQ_SCREENING = "PRE_RFQ_SCREENING"
+    RFQ_IN_PROGRESS = "RFQ_IN_PROGRESS"
+    QUOTATION_EVALUATION = "QUOTATION_EVALUATION"
+    QUOTATION_ACCEPTED_AWAITING_AWARD = "QUOTATION_ACCEPTED_AWAITING_AWARD"
+
+
+class DecisionEvidenceItem(BaseModel):
+    """Traceable reference to an individual supplier evidence entry or unassessed slot."""
+    evidence_id: Optional[str] = None
+    category: str = Field(..., min_length=1)
+    status: DecisionEvidenceStatus
+    claim: str = Field(..., min_length=1)
+    source_name: Optional[str] = None
+    source_url: Optional[str] = None
+
+
+class DecisionEvidenceSummary(BaseModel):
+    """Aggregated evidence breakdown across the 7 official categories."""
+    assessed: bool = False
+    total_categories: int = 7
+    verified_count: int = 0
+    self_reported_count: int = 0
+    unverified_count: int = 0
+    missing_count: int = 0
+    not_assessed_count: int = 7
+    items: List[DecisionEvidenceItem] = Field(default_factory=list)
+
+
+class DecisionMandatoryRequirementResult(BaseModel):
+    """Outcome of a single mandatory requirement check for one supplier."""
+    requirement: str = Field(..., min_length=1)
+    status: DecisionGateStatus
+    source: str = Field(..., min_length=1)
+    detail: str = Field(..., min_length=1)
+
+
+class DecisionRiskItem(BaseModel):
+    """Structured commercial, technical, or evidence risk surfaced for buyer review."""
+    category: str = Field(..., min_length=1)
+    severity: str = Field(default="MEDIUM")
+    description: str = Field(..., min_length=1)
+    source: str = Field(..., min_length=1)
+
+
+class DecisionBuyerAction(BaseModel):
+    """Actionable next buyer step tied to a VendorIQ workflow stage."""
+    priority: int = Field(default=1, ge=1)
+    action: str = Field(..., min_length=1)
+    target_view: str = Field(..., min_length=1)
+    rationale: str = Field(..., min_length=1)
+    supplier_id: Optional[str] = None
+
+
+class DecisionQuotationSummary(BaseModel):
+    """Traceable commercial and technical quotation summary for Decision Brief."""
+    quotation_id: str = Field(..., min_length=1)
+    rfq_id: str = Field(..., min_length=1)
+    version: int = Field(default=1, ge=1)
+    status: str = Field(..., min_length=1)
+    quoted_currency: str = Field(..., min_length=3, max_length=3)
+    quoted_unit_price: float = Field(..., ge=0.0)
+    target_currency: str = Field(default="USD", min_length=3, max_length=3)
+    normalized_base_unit_price: Optional[float] = None
+    normalized_landed_unit_cost: Optional[float] = None
+    are_cost_inputs_complete: bool = False
+    landed_cost_explanation: str = ""
+    fx_source: Optional[str] = None
+    fx_effective_date: Optional[str] = None
+    fx_rate: Optional[float] = None
+    is_fx_outdated: bool = False
+    is_fx_buyer_override: bool = False
+    mandatory_technical_met: bool = False
+    disqualification_reasons: List[str] = Field(default_factory=list)
+    has_tds_document: bool = False
+    recommendation_type: str = ""
+    recommendation_notes: str = ""
+    field_provenance_refs: Dict[str, str] = Field(default_factory=dict)
+
+
+class DecisionSupplierAssessment(BaseModel):
+    """Consolidated per-supplier assessment across discovery, scoring, evidence, RFQ, and quotation."""
+    supplier_id: str = Field(..., min_length=1)
+    company_name: str = Field(..., min_length=1)
+    domain: str = Field(..., min_length=3)
+    is_synthetic: bool = False
+    screening_score: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    screening_rank: Optional[int] = Field(default=None, ge=1)
+    evaluation_id: Optional[str] = None
+    scoring_run_id: Optional[str] = None
+    overall_gate_status: DecisionGateStatus = DecisionGateStatus.NEEDS_REVIEW
+    mandatory_requirements: List[DecisionMandatoryRequirementResult] = Field(default_factory=list)
+    evidence_summary: DecisionEvidenceSummary = Field(default_factory=DecisionEvidenceSummary)
+    missing_information: List[str] = Field(default_factory=list)
+    unverified_claims: List[str] = Field(default_factory=list)
+    domain_mismatch_reason: Optional[str] = None
+    shortlist_status: Optional[str] = None
+    rfq_id: Optional[str] = None
+    rfq_status: Optional[str] = None
+    quotation_summary: Optional[DecisionQuotationSummary] = None
+    risks: List[DecisionRiskItem] = Field(default_factory=list)
+    recommended_actions: List[DecisionBuyerAction] = Field(default_factory=list)
+
+
+class SourcingDecisionBrief(BaseModel):
+    """
+    Consolidated, evidence-grounded Sourcing Decision Brief combining deterministic
+    analysis with an optional AI-synthesized narrative.
+    """
+    brief_id: str = Field(..., min_length=1)
+    brief_title: str = Field(..., min_length=1)
+    buyer_organization: str = Field(..., min_length=1)
+    generated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    target_currency: str = Field(default="USD", min_length=3, max_length=3)
+    lifecycle_stage: DecisionLifecycleStage = DecisionLifecycleStage.PRE_RFQ_SCREENING
+    strongest_fit_supplier_id: Optional[str] = None
+    strongest_fit_company_name: Optional[str] = None
+    strongest_fit_basis: str = "NO_COMPLIANT_CANDIDATE"
+    has_compliant_candidate: bool = False
+    screening_top_supplier_id: Optional[str] = None
+    screening_top_company_name: Optional[str] = None
+    screening_top_score: Optional[float] = None
+    quotation_recommended_supplier_id: Optional[str] = None
+    quotation_recommended_company_name: Optional[str] = None
+    quotation_acceptance_count: int = 0
+    fx_disclosures: List[str] = Field(default_factory=list)
+    incomplete_cost_disclosure: Optional[str] = None
+    candidate_assessments: List[DecisionSupplierAssessment] = Field(default_factory=list)
+    next_actions: List[DecisionBuyerAction] = Field(default_factory=list)
+    governance_notice: str = Field(
+        default=(
+            "Governance Notice: This Sourcing Decision Brief is a decision-support summary only. "
+            "An accepted quotation does not constitute an approved contract award, and a TDS document "
+            "does not certify a supplier. Independent verification, explicit human approval, and manual "
+            "contract/PO execution are mandatory. Zero automated emails or POs are generated."
+        )
+    )
+    source_traceability: Dict[str, Any] = Field(default_factory=dict)
+    executive_narrative: str = ""
+    narrative_provenance: ProvenanceClassification = ProvenanceClassification.AI_ASSESSMENT
+    model_used: str = "Deterministic Decision Brief Engine (Offline Mode)"
