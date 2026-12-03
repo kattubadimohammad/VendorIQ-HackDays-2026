@@ -1128,12 +1128,19 @@ class QuotationCommercialData(BaseModel):
 
             # Apply exchange rate
             # fx_record.rate represents 1 Base = rate Target (e.g. 1 USD = 84.50 INR)
-            if fx_record.base_currency.upper() == target_currency.upper() and fx_record.target_currency.upper() == self.quoted_currency.upper():
+            fx_base = fx_record.base_currency.upper().strip()
+            fx_target = fx_record.target_currency.upper().strip()
+            q_curr = self.quoted_currency.upper().strip()
+            t_curr = target_currency.upper().strip()
+            if fx_base == t_curr and fx_target == q_curr:
                 converted_unit = total_unit_quoted_curr / fx_record.rate
-            elif fx_record.target_currency.upper() == target_currency.upper() and fx_record.base_currency.upper() == self.quoted_currency.upper():
+            elif fx_target == t_curr and fx_base == q_curr:
                 converted_unit = total_unit_quoted_curr * fx_record.rate
             else:
-                converted_unit = total_unit_quoted_curr * fx_record.rate
+                raise ValueError(
+                    f"FX record currency pair ({fx_base}:{fx_target}) does not match "
+                    f"conversion pair ({q_curr}->{t_curr})."
+                )
 
             self.estimated_landed_unit_cost_target_curr = round(converted_unit, 4)
             rate_desc = f"1 {fx_record.base_currency} = {fx_record.rate} {fx_record.target_currency} ({fx_record.source})"

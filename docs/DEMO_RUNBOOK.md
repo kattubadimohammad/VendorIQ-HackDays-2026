@@ -15,7 +15,7 @@ Example PowerShell (from the repository root):
 ```powershell
 $env:APP_MODE = "OFFLINE"
 $env:VENDORIQ_DB_PATH = "data\vendoriq_demo_qa.sqlite"
-..venv\Scripts\streamlit.exe run app.py
+.\.venv\Scripts\streamlit.exe run app.py
 ```
 
 First create the synthetic-only database with the committed seeder. From the repository root run:
@@ -34,7 +34,7 @@ The seeder refuses the default production filename and refuses to add records to
 
 A buyer is sourcing flexible barrier packaging for India. Three fictional supplier candidates submit illustrative quotations. The mandatory OTR ceiling for the scenario is 1.0 cc/m²/day.
 
-Use `demo_data/quotation_scenario.csv` as the source sheet. It is a reference sheet, not a supported upload format. Enter the values manually in **Quotations & Analysis → Ingestion & Ingestion Preview → Manual Proposal Entry**.
+Use `demo_data/quotation_scenario.csv` as the source sheet. It is a reference sheet, not a supported upload format. Enter the values manually in **Quotations & Analysis → 1. Ingestion & Extraction → Manual Proposal Entry**.
 
 | Supplier alias | Currency / unit price | OTR claim | Scenario result |
 |---|---:|---:|---|
@@ -50,12 +50,12 @@ For each supplier:
 - Select the correct supplier and active sourcing brief.
 - Enter the quoted unit price, currency, quantity, MOQ, lead time, Incoterm, and payment terms from the CSV.
 - Enter the illustrative structure, thickness, OTR, WVTR, and cited standards.
-- Leave **Authentic TDS Attached** unchecked because the scenario does not include actual TDS documents.
+- Leave **Supplier states a TDS is available (document not attached or verified)** unchecked because the scenario does not include actual TDS documents.
 - Keep freight and duties/taxes at zero only as the UI's numeric input; narrate that the supplier did not provide those costs. Do not describe zero as a confirmed free-shipping or duty-free quote.
 - Submit the manual quotation and complete the buyer review/confirmation steps required by the UI.
 - Do not mark supplier capability or performance claims as independently VERIFIED.
 
-**Important:** The UI's default manual form may contain example values. Replace every relevant field for each supplier. Do not leave defaults in place accidentally.
+**Important:** The manual entry form starts blank or at zero for key fields so values are never silently invented. Explicitly enter every required field for each supplier from `demo_data/quotation_scenario.csv`.
 
 ## Demo sequence
 

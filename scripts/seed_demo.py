@@ -57,7 +57,8 @@ def main() -> int:
         buyer_organization="VendorIQ Synthetic Demo",
         description=(
             "Synthetic demonstration brief for flexible barrier packaging suppliers "
-            "in India. This dataset is fictional and is not a real procurement request."
+            "in India. Mandatory technical requirement: OTR <= 1.0 cc/m2/day. "
+            "This dataset is fictional and is not a real procurement request."
         ),
         criteria=SourcingCriteria(
             target_industries=["Packaging and Containers Manufacturing"],
