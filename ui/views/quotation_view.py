@@ -86,6 +86,10 @@ def render_quotation_view(
         "Final supplier award decisions require explicit human buyer authorization and offline contract execution."
     )
 
+    if not suppliers:
+        st.info("No supplier profiles are available yet. Add or discover suppliers before creating or analyzing quotations.")
+        return
+
     # Active Project Brief selector
     all_briefs = service.repository.list_briefs()
     brief_map = {b.brief_id: b for b in all_briefs}
