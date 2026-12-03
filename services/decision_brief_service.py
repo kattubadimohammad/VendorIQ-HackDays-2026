@@ -88,24 +88,24 @@ class DecisionBriefService:
             scoring_run_id = runs[0]["run_id"]
             evaluations = self.repository.list_evaluations_for_run(scoring_run_id)
         elif suppliers:
-            target_industry = (
-                brief.criteria.target_industries[0]
+            target_industries = (
+                [ind.strip() for ind in brief.criteria.target_industries if ind and ind.strip()]
                 if brief.criteria.target_industries
-                else "Packaging and Containers Manufacturing"
-            )
-            target_country = (
-                brief.criteria.target_geographies[0]
+                else []
+            ) or ["Packaging and Containers Manufacturing"]
+            target_geographies = (
+                [geo.strip() for geo in brief.criteria.target_geographies if geo and geo.strip()]
                 if brief.criteria.target_geographies
-                else "India"
-            )
+                else []
+            ) or ["India"]
             in_memory_engine = SupplierEvaluationEngine(
                 repository=self.repository,
                 weights=brief.criteria.weights,
             )
             evaluations = in_memory_engine.evaluate_and_rank_batch(
                 suppliers=suppliers,
-                target_industry=target_industry,
-                target_country=target_country,
+                target_industries=target_industries,
+                target_geographies=target_geographies,
                 persist_to_db=False,
                 brief_id=brief_id,
             )
@@ -691,7 +691,11 @@ class DecisionBriefService:
             target_inds = {i.strip().lower() for i in brief.criteria.target_industries if i.strip()}
             supp_inds = {i.strip().lower() for i in supplier.industries if i.strip()}
             desc_lower = (supplier.description or "").lower()
-            if supp_inds & target_inds or any(ti in desc_lower for ti in target_inds):
+            if (
+                supp_inds & target_inds
+                or any(ti in si for si in supp_inds for ti in target_inds)
+                or any(ti in desc_lower for ti in target_inds)
+            ):
                 mandatory_reqs.append(
                     DecisionMandatoryRequirementResult(
                         requirement=f"Target Industry ({', '.join(brief.criteria.target_industries)})",

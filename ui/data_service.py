@@ -94,26 +94,26 @@ class DashboardDataService:
         self,
         brief_id: str,
         weights_override: Optional[ScoringWeights] = None,
-    ) -> tuple[str, str, Optional[ScoringWeights]]:
-        """Resolve target industry, target geography, and weights from the persisted brief."""
+    ) -> tuple[List[str], List[str], Optional[ScoringWeights]]:
+        """Resolve full target industries, target geographies, and weights from the persisted brief."""
         brief = self.get_brief(brief_id)
         eff_weights = weights_override or (brief.criteria.weights if brief else None)
-        target_industry = (
-            brief.criteria.target_industries[0]
+        target_industries = (
+            [ind.strip() for ind in brief.criteria.target_industries if ind and ind.strip()]
             if brief and brief.criteria.target_industries
-            else "Packaging and Containers Manufacturing"
-        )
-        target_country = (
-            brief.criteria.target_geographies[0]
+            else []
+        ) or ["Packaging and Containers Manufacturing"]
+        target_geographies = (
+            [geo.strip() for geo in brief.criteria.target_geographies if geo and geo.strip()]
             if brief and brief.criteria.target_geographies
-            else "India"
-        )
-        return target_industry, target_country, eff_weights
+            else []
+        ) or ["India"]
+        return target_industries, target_geographies, eff_weights
 
     def get_evaluations(self, brief_id: str) -> List[SupplierScore]:
         """
         Get latest evaluations for a sourcing brief.
-        If no evaluations exist yet in DB, computes and persists them using the brief's own criteria and weights.
+        If no evaluations exist yet in DB, computes and persists them using the brief's full criteria and weights.
         """
         runs = self.repository.list_scoring_runs_for_brief(brief_id)
         if runs:
@@ -123,7 +123,7 @@ class DashboardDataService:
         # If not evaluated yet, evaluate existing suppliers using brief-specific criteria and persist
         suppliers = self.get_all_suppliers()
         if suppliers:
-            target_industry, target_country, eff_weights = self._resolve_brief_evaluation_params(brief_id)
+            target_industries, target_geographies, eff_weights = self._resolve_brief_evaluation_params(brief_id)
             engine = (
                 SupplierEvaluationEngine(repository=self.repository, weights=eff_weights)
                 if eff_weights is not None
@@ -131,8 +131,8 @@ class DashboardDataService:
             )
             return engine.evaluate_and_rank_batch(
                 suppliers=suppliers,
-                target_industry=target_industry,
-                target_country=target_country,
+                target_industries=target_industries,
+                target_geographies=target_geographies,
                 persist_to_db=True,
                 brief_id=brief_id,
             )
@@ -146,14 +146,14 @@ class DashboardDataService:
     ) -> List[SupplierScore]:
         """Re-evaluate suppliers with brief criteria (or explicit weights) and persist as a new scoring run."""
         suppliers = self.get_all_suppliers()
-        target_industry, target_country, eff_weights = self._resolve_brief_evaluation_params(
+        target_industries, target_geographies, eff_weights = self._resolve_brief_evaluation_params(
             brief_id, weights_override=weights
         )
         engine = SupplierEvaluationEngine(repository=self.repository, weights=eff_weights)
         return engine.evaluate_and_rank_batch(
             suppliers=suppliers,
-            target_industry=target_industry,
-            target_country=target_country,
+            target_industries=target_industries,
+            target_geographies=target_geographies,
             persist_to_db=True,
             brief_id=brief_id,
         )

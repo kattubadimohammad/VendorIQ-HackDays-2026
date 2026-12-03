@@ -36,6 +36,7 @@ from core.models import (
     RFQProductRequirements,
     RFQStatus,
     RFQSupplierTarget,
+    ScoringDimension,
     ScoringWeights,
     ShortlistItem,
     ShortlistStatus,
@@ -54,6 +55,7 @@ from services.decision_brief_service import (
     DecisionBriefService,
     format_decision_brief_markdown,
 )
+from services.evaluation_engine import SupplierEvaluationEngine
 from services.quotation_comparison import QuotationComparisonEngine
 from ui.data_service import DashboardDataService
 
@@ -213,6 +215,159 @@ class TestCustomBriefEvaluationFix:
         reevals = data_service.reevaluate_suppliers(custom_brief.brief_id, new_weights)
         assert reevals[0].supplier_id == "SUP-DE-AUTO"
         assert reevals[0].weights_used.geographic_fit == 0.70
+
+    def test_multi_industry_and_multi_geography_non_first_targets_and_brief_alignment(self, isolated_db):
+        """
+        Regression test: briefs with >=2 target_industries and >=2 target_geographies must
+        consistently score suppliers matching non-first entries and align with mandatory gates.
+        """
+        _, repo = isolated_db
+        multi_brief = SourcingBrief(
+            brief_id="BRIEF-MULTI-01",
+            title="Multi-Region Multi-Category Packaging & Automation Sourcing",
+            buyer_organization="Synthetic Global Procurement",
+            description="Sourcing Corrugated Boxes, Industrial Automation, or Flexible Barrier Films across US, Germany, and Japan.",
+            criteria=SourcingCriteria(
+                target_industries=[
+                    "Corrugated Boxes",
+                    "Industrial Automation",
+                    "Flexible Barrier Films",
+                ],
+                target_geographies=[
+                    "United States",
+                    "Germany",
+                    "Japan",
+                ],
+            ),
+        )
+        repo.create_brief(multi_brief)
+
+        # Matches first targets [0], [0]
+        s_first = SupplierProfile(
+            supplier_id="SUP-FIRST-US",
+            company_name="Synthetic Midwest Box Co",
+            domain="midwestbox.example",
+            description="Corrugated Boxes manufacturer serving Midwest retail.",
+            industries=["Corrugated Boxes"],
+            headquarters_country="United States",
+            headquarters_city="Chicago",
+            employee_range="201-500",
+            is_synthetic=True,
+        )
+        # Matches non-first targets [1], [1] (Industrial Automation, Germany)
+        s_nonfirst_de = SupplierProfile(
+            supplier_id="SUP-NONFIRST-DE",
+            company_name="Synthetic Bavaria Robotics GmbH",
+            domain="bavariarobotics.example",
+            description="Precision Industrial Automation equipment for smart packaging lines.",
+            industries=["Industrial Automation"],
+            headquarters_country="Germany",
+            headquarters_city="Munich",
+            employee_range="201-500",
+            is_synthetic=True,
+        )
+        # Matches non-first targets [2], [2] (Flexible Barrier Films, Japan)
+        s_nonfirst_jp = SupplierProfile(
+            supplier_id="SUP-NONFIRST-JP",
+            company_name="Synthetic Nippon Films KK",
+            domain="nipponfilms.example",
+            description="Flexible Barrier Films producer in Osaka.",
+            industries=["Flexible Barrier Films"],
+            headquarters_country="Japan",
+            headquarters_city="Osaka",
+            employee_range="201-500",
+            is_synthetic=True,
+        )
+        # Outside all target industries and geographies
+        s_outside = SupplierProfile(
+            supplier_id="SUP-OUTSIDE-BR",
+            company_name="Synthetic Rio Textiles Ltda",
+            domain="riotextiles.example",
+            description="Woven cotton textiles and apparel.",
+            industries=["Textiles"],
+            headquarters_country="Brazil",
+            headquarters_city="Sao Paulo",
+            employee_range="201-500",
+            is_synthetic=True,
+        )
+        for s in (s_first, s_nonfirst_de, s_nonfirst_jp, s_outside):
+            repo.create_supplier(s)
+
+        # 1. Verify SupplierEvaluationEngine single-target backward compatibility + multi-target support
+        engine = SupplierEvaluationEngine(repository=repo)
+        legacy_single = engine.evaluate_supplier(s_first)  # Default: Packaging India
+        assert legacy_single.factor_scores[ScoringDimension.GEOGRAPHIC_FIT].score == 50.0
+
+        list_via_kw = engine.evaluate_supplier(
+            s_nonfirst_de,
+            target_industries=multi_brief.criteria.target_industries,
+            target_geographies=multi_brief.criteria.target_geographies,
+        )
+        list_via_pos = engine.evaluate_supplier(
+            s_nonfirst_de,
+            target_industry=multi_brief.criteria.target_industries,
+            target_country=multi_brief.criteria.target_geographies,
+        )
+        assert list_via_kw.total_score == list_via_pos.total_score
+        assert list_via_kw.factor_scores[ScoringDimension.INDUSTRY_RELEVANCE].score >= 85.0
+        assert list_via_kw.factor_scores[ScoringDimension.GEOGRAPHIC_FIT].score == 95.0
+
+        # 2. Verify Decision Brief in-memory scoring + mandatory gates BEFORE persisting any scoring run
+        brief_svc = DecisionBriefService(repository=repo)
+        pre_decision = brief_svc.build_decision_brief(multi_brief.brief_id)
+        pre_by_id = {a.supplier_id: a for a in pre_decision.candidate_assessments}
+
+        for matched_id in ("SUP-FIRST-US", "SUP-NONFIRST-DE", "SUP-NONFIRST-JP"):
+            assess = pre_by_id[matched_id]
+            ind_gate = next(r for r in assess.mandatory_requirements if "Target Industry" in r.requirement)
+            geo_gate = next(r for r in assess.mandatory_requirements if "Target Geography" in r.requirement)
+            assert ind_gate.status == DecisionGateStatus.PASSED
+            assert geo_gate.status == DecisionGateStatus.PASSED
+            assert assess.screening_score > pre_by_id["SUP-OUTSIDE-BR"].screening_score
+
+        out_assess = pre_by_id["SUP-OUTSIDE-BR"]
+        assert out_assess.overall_gate_status == DecisionGateStatus.FAILED
+        assert pre_decision.has_compliant_candidate is True
+        assert pre_decision.strongest_fit_supplier_id in {"SUP-FIRST-US", "SUP-NONFIRST-DE", "SUP-NONFIRST-JP"}
+
+        # 3. Verify DashboardDataService._resolve_brief_evaluation_params, get_evaluations, and reevaluate_suppliers
+        data_svc = DashboardDataService(repository=repo)
+        res_inds, res_geos, _ = data_svc._resolve_brief_evaluation_params(multi_brief.brief_id)
+        assert res_inds == ["Corrugated Boxes", "Industrial Automation", "Flexible Barrier Films"]
+        assert res_geos == ["United States", "Germany", "Japan"]
+
+        persisted_evals = data_svc.get_evaluations(multi_brief.brief_id)
+        eval_map = {e.supplier_id: e for e in persisted_evals}
+        for matched_id in ("SUP-FIRST-US", "SUP-NONFIRST-DE", "SUP-NONFIRST-JP"):
+            assert eval_map[matched_id].factor_scores[ScoringDimension.INDUSTRY_RELEVANCE].score >= 85.0
+            assert eval_map[matched_id].factor_scores[ScoringDimension.GEOGRAPHIC_FIT].score == 95.0
+            assert eval_map[matched_id].total_score > eval_map["SUP-OUTSIDE-BR"].total_score
+
+        assert eval_map["SUP-OUTSIDE-BR"].factor_scores[ScoringDimension.GEOGRAPHIC_FIT].score == 50.0
+        assert eval_map["SUP-OUTSIDE-BR"].factor_scores[ScoringDimension.INDUSTRY_RELEVANCE].score == 60.0
+
+        # Decision Brief reading initial persisted scoring run matches in-memory decision winner & scores
+        post_decision = brief_svc.build_decision_brief(multi_brief.brief_id)
+        assert post_decision.strongest_fit_supplier_id == pre_decision.strongest_fit_supplier_id
+        post_by_id = {a.supplier_id: a for a in post_decision.candidate_assessments}
+        assert post_by_id["SUP-NONFIRST-DE"].screening_score == eval_map["SUP-NONFIRST-DE"].total_score
+        assert post_by_id["SUP-NONFIRST-JP"].screening_score == eval_map["SUP-NONFIRST-JP"].total_score
+
+        # Re-evaluating with geo-heavy weights preserves full multi-target evaluation and ranks Brazil last
+        geo_weights = ScoringWeights(
+            industry_relevance=0.25,
+            geographic_fit=0.55,
+            company_size_fit=0.10,
+            business_signals=0.05,
+            data_completeness=0.05,
+        )
+        reevals = data_svc.reevaluate_suppliers(multi_brief.brief_id, weights=geo_weights)
+        assert reevals[-1].supplier_id == "SUP-OUTSIDE-BR"
+        reeval_map = {e.supplier_id: e for e in reevals}
+        post_reeval_decision = brief_svc.build_decision_brief(multi_brief.brief_id)
+        post_reeval_by_id = {a.supplier_id: a for a in post_reeval_decision.candidate_assessments}
+        assert post_reeval_by_id["SUP-NONFIRST-DE"].screening_score == reeval_map["SUP-NONFIRST-DE"].total_score
+        assert post_reeval_by_id["SUP-NONFIRST-JP"].screening_score == reeval_map["SUP-NONFIRST-JP"].total_score
 
 
 # =============================================================================
