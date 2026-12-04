@@ -374,6 +374,20 @@ class TestMilestone12EE2EWorkflowAudit:
         assert beta_row.recommendation_type == ComparisonRecommendationType.NON_COMPLIANT_DISQUALIFIED
 
         # 5. Human Award Approval & Rejection
+        # Backend must block incomplete commercial inputs even if UI checks are bypassed.
+        incomplete_commercial = q_alpha.commercial.model_copy(deep=True)
+        incomplete_commercial.min_order_quantity = None
+        q_alpha_incomplete = q_alpha.model_copy(deep=True)
+        q_alpha_incomplete.commercial = incomplete_commercial
+        service.repository.update_quotation(q_alpha_incomplete)
+        with pytest.raises(DataValidationError, match="minimum order quantity"):
+            service.accept_quotation_for_award(
+                quotation_id=q_alpha.quotation_id,
+                user_name="Sarah Auditor",
+                award_notes="Attempt should be blocked because MOQ is missing.",
+            )
+        service.repository.update_quotation(q_alpha)
+
         awarded = service.accept_quotation_for_award(
             quotation_id=q_alpha.quotation_id,
             user_name="Sarah Auditor",
