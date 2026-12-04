@@ -1559,6 +1559,26 @@ class VendorIQRepository:
                 f"Allowed transitions from '{current_status.value}' are: {[s.value for s in allowed_targets]}."
             )
 
+        # A supplier-specific RFQ must not progress when its latest linked
+        # quotation carries an explicit, non-compensable technical disqualification.
+        # Draft preparation remains allowed so buyers can inspect the record, but
+        # review, approval, and dispatch are blocked until a valid revised quote exists.
+        if new_status in (RFQStatus.PENDING_APPROVAL, RFQStatus.APPROVED, RFQStatus.SENT):
+            latest_quote = self.get_latest_quotation_for_rfq(rfq_id)
+            if latest_quote:
+                technical_failures = [
+                    str(reason).strip()
+                    for reason in latest_quote.compliance.disqualification_reasons
+                    if str(reason).strip()
+                ]
+                if technical_failures:
+                    reasons_text = "; ".join(technical_failures)
+                    raise DataValidationError(
+                        "RFQ progression blocked: the latest supplier quotation has an "
+                        f"explicit technical disqualification: {reasons_text}. "
+                        "Obtain and review a revised quotation before proceeding."
+                    )
+
         # Enforce review comments on approval, rejection, and manual dispatch
         if new_status == RFQStatus.APPROVED and (not comments or not comments.strip()):
             raise DataValidationError("Reviewer comments and approval notes are mandatory to approve an RFQ.")
