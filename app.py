@@ -179,10 +179,10 @@ def main():
         st.markdown("---")
         st.markdown("### 🔒 System & Safety Status")
         app_mode_display = settings.APP_MODE.value if hasattr(settings.APP_MODE, "value") else str(settings.APP_MODE)
-        st.write(f"- **Runtime Mode**: `Local SQLite Read Mode`")
+        st.write(f"- **Runtime Mode**: `Offline SQLite Demo Mode`")
         st.write(f"- **Configured APP_MODE**: `{app_mode_display}`")
         st.write(f"- **Active Network Calls**: `0 (Local Database Only)`")
-        st.write(f"- **Historical Search**: `0.6 API Credits ($0.00 USD)`")
+        st.write(f"- **Crustdata API Usage**: `Not used in this offline demo`")
         st.write(f"- **Dashboard Session Credits**: `0 Credits`")
         active_db_path = getattr(service.repository, "db_path", None) or settings.effective_database_path
         active_db_name = os.path.basename(str(active_db_path)) if active_db_path and active_db_path != ":memory:" else ":memory:"
@@ -193,7 +193,7 @@ def main():
         st.write(f"- **Database**: `{active_db_name}` {db_badge}")
         st.write(f"- **Candidate Status**: `EVALUATED_CANDIDATE`")
 
-        st.caption("Operating strictly from local SQLite. Zero active API connections or external credit usage.")
+        st.caption("Synthetic demo data only. No live supplier search, active API connections, or external credit usage in this session.")
 
     # 4. Load Data for Selected Brief
     suppliers = service.get_all_suppliers(limit=100)
