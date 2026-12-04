@@ -814,7 +814,7 @@ class QuotationDataExtractor:
         self, pages: List[Tuple[int, str]]
     ) -> Tuple[Optional[int], Optional[str], Optional[str], float]:
         """Extract MOQ from PDF text."""
-        pat = r"(?:minimum\s*order\s*quantity\s*(?:\(\s*moq\s*\))?|minimum\s*order|moq)\s*[:=-]?\s*([0-9]{1,3}(?:,[0-9]{3})*|[0-9]+)"
+        pat = r"(?:minimum\s*order\s*quantity\s*(?:[\[(]\s*moq\s*[\])])?|minimum\s*order|moq)\s*[:=-]?\s*([0-9]{1,3}(?:,[0-9]{3})*|[0-9]+)"
         for page_num, text in pages:
             normalized = re.sub(r"\s+", " ", text)
             m = re.search(pat, normalized, re.IGNORECASE)
