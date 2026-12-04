@@ -418,6 +418,25 @@ class QuotationService:
                 + "; ".join(disqualifications)
             )
 
+        # Enforce the same minimum commercial award gates at the service layer.
+        # UI validation alone is insufficient because this method may be called directly.
+        commercial = quotation.commercial
+        missing_commercial = []
+        if commercial.quoted_quantity is None:
+            missing_commercial.append("quoted quantity")
+        if commercial.min_order_quantity is None:
+            missing_commercial.append("minimum order quantity (MOQ)")
+        if commercial.lead_time_weeks is None:
+            missing_commercial.append("production lead time")
+        if not commercial.payment_terms or not commercial.payment_terms.strip():
+            missing_commercial.append("payment terms")
+        if missing_commercial:
+            raise DataValidationError(
+                "Award blocked: confirm the following commercial inputs before award: "
+                + ", ".join(missing_commercial)
+                + "."
+            )
+
         barrier_brief = any(token in f"{brief.title} {brief.description}".lower()
                             for token in ("barrier", "evoh", "alu foil", "high barrier"))
         if barrier_brief and not quotation.compliance.has_tds_document:
