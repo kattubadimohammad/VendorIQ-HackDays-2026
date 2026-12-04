@@ -439,11 +439,17 @@ class QuotationService:
 
         barrier_brief = any(token in f"{brief.title} {brief.description}".lower()
                             for token in ("barrier", "evoh", "alu foil", "high barrier"))
-        if barrier_brief and not quotation.compliance.has_tds_document:
-            raise DataValidationError(
-                "Award blocked: an authentic Technical Data Sheet and supporting laboratory evidence "
-                "must be received and reviewed for barrier-performance claims before award."
-            )
+        if barrier_brief:
+            if not quotation.compliance.has_tds_document:
+                raise DataValidationError(
+                    "Award blocked: an authentic Technical Data Sheet must be attached and reviewed "
+                    "for barrier-performance claims before award."
+                )
+            if not quotation.compliance.has_independent_lab_report:
+                raise DataValidationError(
+                    "Award blocked: an independent laboratory report covering the required barrier metrics "
+                    "(e.g., OTR/WVTR, test method, and test conditions) must be attached and human-reviewed before award."
+                )
 
         full_note = (
             f"[AWARD CANDIDATE ACCEPTED]: {award_notes.strip()} "
