@@ -109,84 +109,17 @@ class PDFQuotationParser:
 
     @staticmethod
     def extract_text_by_pages(pdf_bytes: bytes) -> List[Tuple[int, str]]:
-        """
-        Extract readable text streams from PDF bytes, returning [(page_num, text), ...].
-        Handles both FlateDecode (Deflate compressed) and uncompressed PDF streams.
-        Accurately associates text streams with PDF page objects where present.
-        """
-        pages_text: List[Tuple[int, str]] = []
-
-        def decompress_and_extract_text(raw_stream: bytes) -> str:
-            decomp = raw_stream
-            try:
-                decomp = zlib.decompress(raw_stream)
-            except Exception:
-                try:
-                    decomp = zlib.decompress(raw_stream, -zlib.MAX_WBITS)
-                except Exception:
-                    decomp = raw_stream
-
-            stream_lines: List[str] = []
-            # 1. (Text) Tj
-            tj_matches = re.findall(rb"\((.*?)\)\s*Tj", decomp)
-            for tm in tj_matches:
-                t_str = tm.decode("latin1", errors="ignore")
-                if t_str.strip():
-                    stream_lines.append(t_str)
-
-            # 2. [(Text)...] TJ
-            tj_array_matches = re.findall(rb"\[(.*?)\]\s*TJ", decomp)
-            for am in tj_array_matches:
-                parts = re.findall(rb"\((.*?)\)", am)
-                joined_parts = "".join(p.decode("latin1", errors="ignore") for p in parts)
-                if joined_parts.strip():
-                    stream_lines.append(joined_parts)
-
-            return "\n".join(stream_lines)
-
-        # First, attempt to map page objects: N 0 obj << ... /Type /Page ... /Contents <ref> >>
-        page_objs = list(re.finditer(rb"(\d+)\s+0\s+obj\s*<<(?P<dict>[^>]*)>>\s*endobj", pdf_bytes, re.DOTALL))
-        stream_objs: Dict[int, bytes] = {}
-        for m in re.finditer(rb"(\d+)\s+0\s+obj\s*<<.*?>>\s*stream[\r\n]+(.*?)[\r\n]+endstream", pdf_bytes, re.DOTALL):
-            stream_objs[int(m.group(1))] = m.group(2)
-
-        page_content_refs: List[List[int]] = []
-        for p in page_objs:
-            d = p.group("dict")
-            if b"/Type /Page" in d and b"/Pages" not in d:
-                m_single = re.search(rb"/Contents\s+(\d+)\s+0\s+R", d)
-                if m_single:
-                    page_content_refs.append([int(m_single.group(1))])
-                else:
-                    m_arr = re.search(rb"/Contents\s*\[(.*?)\]", d)
-                    if m_arr:
-                        refs = [int(r) for r in re.findall(rb"(\d+)\s+0\s+R", m_arr.group(1))]
-                        page_content_refs.append(refs)
-
-        if page_content_refs and any(any(r in stream_objs for r in refs) for refs in page_content_refs):
-            for idx, refs in enumerate(page_content_refs, start=1):
-                p_text_parts = [decompress_and_extract_text(stream_objs[r]) for r in refs if r in stream_objs]
-                joined = "\n".join(p for p in p_text_parts if p.strip())
-                if joined.strip():
-                    pages_text.append((idx, joined))
-
-        # Fallback: if no page objects found or no content extracted from page objects
-        if not pages_text:
-            stream_matches = list(re.finditer(rb"stream[\r\n]+(.*?)[\r\n]+endstream", pdf_bytes, re.DOTALL))
-            p_idx = 1
-            for match in stream_matches:
-                t = decompress_and_extract_text(match.group(1))
-                if t.strip():
-                    pages_text.append((p_idx, t))
-                    p_idx += 1
-
-        # Final fallback for raw uncompressed text without streams
-        if not pages_text:
-            cleaned = re.sub(rb"[^\x20-\x7E\r\n\t]", b" ", pdf_bytes).decode("latin1", errors="ignore")
-            lines = [l.strip() for l in cleaned.splitlines() if len(l.strip()) > 3]
-            pages_text.append((1, "\n".join(lines)))
-
-        return pages_text
+        """Extract selectable text from each PDF page using pypdf."""
+        try:
+            from pypdf import PdfReader
+            reader = PdfReader(io.BytesIO(pdf_bytes), strict=False)
+            pages_text: List[Tuple[int, str]] = []
+            for page_num, page in enumerate(reader.pages, start=1):
+                page_text = page.extract_text(extraction_mode="layout") or page.extract_text() or ""
+                pages_text.append((page_num, page_text))
+            return pages_text
+        except Exception as exc:
+            raise DataValidationError(f"Unable to read selectable text from PDF: {exc}") from exc
 
 
 class ExcelQuotationParser:
@@ -689,7 +622,8 @@ class QuotationDataExtractor:
         ]
 
         for page_num, text in pages:
-            lines = text.splitlines()
+            # PDF tables often extract labels and values on separate visual lines.
+            lines = [re.sub(r"\s+", " ", text).strip()]
             for line in lines:
                 l_lower = line.lower()
                 # Skip total price or tooling charges
@@ -750,7 +684,8 @@ class QuotationDataExtractor:
         """Extract quoted quantity from PDF text."""
         pat = r"(?:quoted\s*quantity|order\s*quantity|order\s*volume|target\s*quantity|quantity|volume|qty)\s*[:=-]?\s*([0-9]{1,3}(?:,[0-9]{3})*|[0-9]+)"
         for page_num, text in pages:
-            m = re.search(pat, text, re.IGNORECASE)
+            normalized = re.sub(r"\s+", " ", text)
+            m = re.search(pat, normalized, re.IGNORECASE)
             if m:
                 raw_num = m.group(1).replace(",", "")
                 try:
@@ -788,9 +723,10 @@ class QuotationDataExtractor:
         self, pages: List[Tuple[int, str]]
     ) -> Tuple[Optional[int], Optional[str], Optional[str], float]:
         """Extract MOQ from PDF text."""
-        pat = r"(?:minimum\s*order\s*quantity|minimum\s*order|moq)\s*[:=-]?\s*([0-9]{1,3}(?:,[0-9]{3})*|[0-9]+)"
+        pat = r"(?:minimum\s*order\s*quantity|minimum\s*order|moq)\s*(?:\(\s*moq\s*\)\s*)?[:=-]?\s*([0-9]{1,3}(?:,[0-9]{3})*|[0-9]+)"
         for page_num, text in pages:
-            m = re.search(pat, text, re.IGNORECASE)
+            normalized = re.sub(r"\s+", " ", text)
+            m = re.search(pat, normalized, re.IGNORECASE)
             if m:
                 raw_num = m.group(1).replace(",", "")
                 try:
@@ -829,10 +765,11 @@ class QuotationDataExtractor:
     ) -> Tuple[Optional[int], Optional[str], Optional[str], float]:
         """Extract lead time in weeks from PDF."""
         # "Lead Time: 4 weeks" or "Delivery: 3-4 weeks" or "Lead Time: 28 days"
-        weeks_pat = r"(?:lead\s*time|production\s*time|delivery\s*time|delivery)\s*[:=-]?\s*([0-9]+)(?:\s*-\s*[0-9]+)?\s*weeks?"
-        days_pat = r"(?:lead\s*time|production\s*time|delivery\s*time|delivery)\s*[:=-]?\s*([0-9]+)(?:\s*-\s*([0-9]+))?\s*days?"
+        weeks_pat = r"(?:production\s*lead\s*time|lead\s*time|production\s*time|delivery\s*time|delivery)\s*[:=-]?\s*([0-9]+)(?:\s*-\s*[0-9]+)?\s*weeks?"
+        days_pat = r"(?:production\s*lead\s*time|lead\s*time|production\s*time|delivery\s*time|delivery)\s*[:=-]?\s*([0-9]+)(?:\s*-\s*([0-9]+))?\s*days?"
 
         for page_num, text in pages:
+            text = re.sub(r"\s+", " ", text)
             m_wk = re.search(weeks_pat, text, re.IGNORECASE)
             if m_wk:
                 return int(m_wk.group(1)), m_wk.group(0).strip(), f"Page {page_num}", 0.95
@@ -880,6 +817,7 @@ class QuotationDataExtractor:
         """Extract payment terms from PDF."""
         pat = r"(?:payment\s*terms|terms\s*of\s*payment|payment)\s*[:=-]?\s*([^\n\r.]+)"
         for page_num, text in pages:
+            text = re.sub(r"\s+", " ", text)
             m = re.search(pat, text, re.IGNORECASE)
             if m:
                 raw = m.group(1).strip()
@@ -1041,7 +979,8 @@ class QuotationDataExtractor:
         # Do not accept OCR noise, labels, or arbitrary text as a technical result.
         otr = None
         m_otr = re.search(
-            r"(?:otr|oxygen\s*transmission\s*rate)\s*"
+            r"(?:oxygen\s*transmission\s*rate|otr)\s*"
+            r"(?:\(\s*otr\s*\)\s*)?"
             r"(?:(?:[:=]|is)\s*)?[<>≤≥]?\s*"
             r"([0-9]+(?:\.[0-9]+)?)\s*(cc\s*/\s*m[2²]\s*/\s*(?:day|24h))",
             text,
