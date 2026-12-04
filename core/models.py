@@ -1173,6 +1173,7 @@ class QuotationTechnicalCompliance(BaseModel):
         description="Grounding against Phase 9 evidence tiers (VERIFIED, SELF_REPORTED, UNVERIFIED, MISSING)"
     )
     has_tds_document: bool = Field(default=False, description="True if authentic Technical Data Sheet is attached")
+    has_independent_lab_report: bool = Field(default=False, description="True only after an independent laboratory report for required barrier metrics is attached and human-reviewed")
     mandatory_requirements_met: bool = Field(
         default=False,
         description="True only if all hard RFQ specifications (barrier, standards) are fully satisfied"
