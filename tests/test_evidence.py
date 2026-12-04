@@ -326,6 +326,28 @@ class TestSupplierEvidenceService:
         assert ev_map[EvidenceCategory.COMPANY_SIZE].status == EvidenceStatus.SELF_REPORTED
         assert "501-1000" in ev_map[EvidenceCategory.COMPANY_SIZE].claim
 
+    def test_explicit_negative_barrier_statement_is_not_recorded_as_capability(self):
+        supplier = SupplierProfile(
+            supplier_id="TEST_BETA_NEGATIVE_BARRIER",
+            company_name="Beta Green Packaging",
+            domain="beta-green-packaging.example",
+            description=(
+                "Fictional synthetic manufacturer profile for sustainable packaging "
+                "containers and cartons. No barrier-film capability is asserted."
+            ),
+            headquarters_country="India",
+            headquarters_city="Surat",
+            employee_range="51-200",
+            industries=["Packaging and Containers Manufacturing"],
+        )
+        evidence = SupplierEvidenceService().evaluate_supplier_evidence(supplier)
+        barrier = next(
+            item for item in evidence
+            if item.category == EvidenceCategory.BARRIER_FILM_EXPERIENCE
+        )
+        assert barrier.status == EvidenceStatus.MISSING
+        assert "No barrier film" in barrier.claim
+
     def test_evaluate_supplier_with_missing_fields(self):
         supplier = SupplierProfile(
             supplier_id="TEST_EVAL_02",
