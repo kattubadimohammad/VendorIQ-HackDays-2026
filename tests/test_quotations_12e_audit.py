@@ -392,6 +392,18 @@ class TestMilestone12EE2EWorkflowAudit:
             )
         service.repository.update_quotation(q_alpha)
 
+        # A TDS alone must not satisfy the independent laboratory evidence gate.
+        missing_lab = q_alpha.model_copy(deep=True)
+        missing_lab.compliance.has_independent_lab_report = False
+        service.repository.update_quotation(missing_lab)
+        with pytest.raises(DataValidationError, match="independent laboratory report"):
+            service.accept_quotation_for_award(
+                quotation_id=q_alpha.quotation_id,
+                user_name="Sarah Auditor",
+                award_notes="Attempt should be blocked because independent lab evidence is missing.",
+            )
+        service.repository.update_quotation(q_alpha)
+
         # Direct repository transitions must reject blank audit identities.
         with pytest.raises(DataValidationError, match="valid reviewer or user identity"):
             service.repository.transition_quotation_status(
