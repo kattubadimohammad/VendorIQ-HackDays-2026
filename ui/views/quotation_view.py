@@ -467,30 +467,36 @@ def render_quotation_view(
                         ["USD", "INR", "EUR", "GBP"],
                         index=["USD", "INR", "EUR", "GBP"].index(active_quote.commercial.quoted_currency) if active_quote.commercial.quoted_currency in ["USD", "INR", "EUR", "GBP"] else 0
                     )
+                    conf_qty_provided = st.checkbox("Confirm quoted quantity is provided", value=active_quote.commercial.quoted_quantity is not None)
                     conf_qty = st.number_input(
                         "Quoted Quantity",
                         min_value=1,
-                        value=int(active_quote.commercial.quoted_quantity),
-                        step=1000
-                    )
+                        value=int(active_quote.commercial.quoted_quantity or 1),
+                        step=1000,
+                        disabled=not conf_qty_provided,
+                    ) if conf_qty_provided else None
                 with rf_col2:
+                    conf_moq_provided = st.checkbox("Confirm MOQ is provided", value=active_quote.commercial.min_order_quantity is not None)
                     conf_moq = st.number_input(
                         "Minimum Order Quantity (MOQ)",
                         min_value=1,
-                        value=int(active_quote.commercial.min_order_quantity),
-                        step=1000
-                    )
+                        value=int(active_quote.commercial.min_order_quantity or 1),
+                        step=1000,
+                        disabled=not conf_moq_provided,
+                    ) if conf_moq_provided else None
+                    conf_lead_provided = st.checkbox("Confirm lead time is provided", value=active_quote.commercial.lead_time_weeks is not None)
                     conf_lead = st.number_input(
                         "Lead Time (Weeks)",
                         min_value=1,
-                        value=int(active_quote.commercial.lead_time_weeks),
-                        step=1
-                    )
+                        value=int(active_quote.commercial.lead_time_weeks or 1),
+                        step=1,
+                        disabled=not conf_lead_provided,
+                    ) if conf_lead_provided else None
                     inco_opts = [i.value for i in Incoterm]
                     cur_inco_idx = inco_opts.index(active_quote.commercial.incoterms.value) if active_quote.commercial.incoterms.value in inco_opts else 0
                     conf_inco = st.selectbox("Incoterms", inco_opts, index=cur_inco_idx)
                 with rf_col3:
-                    conf_pay = st.text_input("Payment Terms", value=active_quote.commercial.payment_terms)
+                    conf_pay = st.text_input("Payment Terms", value=active_quote.commercial.payment_terms or "")
                     conf_freight = st.number_input(
                         "Freight Charges ($ / total)",
                         min_value=0.0,
@@ -516,10 +522,10 @@ def render_quotation_view(
                     updated_comm = active_quote.commercial.model_copy(deep=True)
                     updated_comm.quoted_unit_price = conf_price
                     updated_comm.quoted_currency = conf_curr
-                    updated_comm.quoted_quantity = int(conf_qty)
-                    updated_comm.min_order_quantity = int(conf_moq)
-                    updated_comm.lead_time_weeks = int(conf_lead)
-                    updated_comm.payment_terms = conf_pay
+                    updated_comm.quoted_quantity = int(conf_qty) if conf_qty is not None else None
+                    updated_comm.min_order_quantity = int(conf_moq) if conf_moq is not None else None
+                    updated_comm.lead_time_weeks = int(conf_lead) if conf_lead is not None else None
+                    updated_comm.payment_terms = conf_pay.strip() or None
                     updated_comm.incoterms = Incoterm(conf_inco)
                     updated_comm.freight_charges = conf_freight if conf_freight > 0 else None
                     updated_comm.taxes_and_duties = conf_tax if conf_tax > 0 else None
