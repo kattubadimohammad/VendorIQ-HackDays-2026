@@ -283,7 +283,17 @@ class TestQuotationIngestionWorkflow:
         assert saved.quotation_id.startswith("QUOTE-")
         assert saved.status == QuotationStatus.UNDER_REVIEW
         assert saved.file_type == "MANUAL"
-        assert saved.commercial.critical_fields_confirmed is True
+        # Manual entry captures buyer-entered values but does not itself complete
+        # the separate human confirmation gate.
+        assert saved.commercial.critical_fields_confirmed is False
+        for field_name in (
+            "quoted_unit_price", "quoted_quantity", "min_order_quantity",
+            "lead_time_weeks", "payment_terms", "incoterms",
+        ):
+            provenance = saved.commercial.provenance_map[field_name]
+            assert provenance.status == ExtractionFieldStatus.PENDING_CONFIRMATION
+            assert provenance.confirmed_by is None
+            assert provenance.confidence is None
 
 
 # =============================================================================
