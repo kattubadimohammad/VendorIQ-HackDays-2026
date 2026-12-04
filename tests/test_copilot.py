@@ -29,6 +29,11 @@ from core.models import (
     SupplierEvidenceRecord,
     EvidenceCategory,
     EvidenceStatus,
+    Incoterm,
+    QuotationCommercialData,
+    QuotationStatus,
+    QuotationTechnicalCompliance,
+    SupplierQuotation,
 )
 from core.provenance import ProvenanceClassification
 from db.connection import init_db
@@ -741,6 +746,75 @@ class TestQuotationAwareCopilotFallback:
         assert "TDS attached: No" in answer
         assert "landed-cost inputs incomplete" in answer
         assert "independent proof of compliance" in answer
+
+    def test_quotation_decision_question_returns_primary_secondary_and_gaps(
+        self, temp_db_path, sample_suppliers, sample_brief
+    ):
+        repo = VendorIQRepository(db_path=temp_db_path)
+        copilot = AISourcingCopilot(repository=repo, client=None)
+        brief = sample_brief.model_copy(
+            update={"description": "Mandatory OTR <= 1.0 cc/m2/day for flexible barrier packaging."}
+        )
+
+        def quote(supplier_id, company, quote_id, currency, price, otr, status, incoterm):
+            return SupplierQuotation(
+                quotation_id=quote_id,
+                rfq_id=f"RFQ-{quote_id}",
+                supplier_id=supplier_id,
+                brief_id=brief.brief_id,
+                company_name=company,
+                status=QuotationStatus(status),
+                commercial=QuotationCommercialData(
+                    quoted_currency=currency,
+                    quoted_unit_price=price,
+                    quoted_quantity=50000,
+                    min_order_quantity=10000,
+                    lead_time_weeks=4,
+                    payment_terms="Net 30",
+                    incoterms=Incoterm(incoterm),
+                    freight_charges=None,
+                    taxes_and_duties=None,
+                    is_freight_included=False,
+                    is_tax_included=False,
+                ),
+                compliance=QuotationTechnicalCompliance(
+                    product_category="Flexible Barrier Packaging",
+                    structure_description="PET / Met-BOPP / PE",
+                    otr_value=otr,
+                    wvtr_value="0.6",
+                    test_standards_cited=["ASTM D3985", "ASTM F1249"],
+                    has_tds_document=False,
+                    mandatory_requirements_met=(float(otr) <= 1.0),
+                    disqualification_reasons=(
+                        ["Supplier-declared OTR 1.6 cc/m2/day exceeds mandatory maximum 1.0 cc/m2/day."]
+                        if float(otr) > 1.0 else []
+                    ),
+                ),
+            )
+
+        quotations = [
+            quote("SUPP_1", "Alpha Green Packaging", "QUOTE-ALPHA", "USD", 1.52, "0.8", "UNDER_REVIEW", "FOB"),
+            quote("SUPP_2", "Beta Corrugated Boxes Ltd", "QUOTE-BETA", "USD", 1.28, "1.6", "REJECTED", "FOB"),
+            quote("SUPP_3", "Gamma Discrepant Entity", "QUOTE-GAMMA", "INR", 139.0, "0.9", "UNDER_REVIEW", "EXW"),
+        ]
+
+        answer = copilot._build_deterministic_chat_response(
+            "Explain why Alpha is the primary quotation candidate, why Beta is disqualified, "
+            "why Gamma is the secondary candidate, and list outstanding evidence and commercial requirements before award.",
+            brief,
+            sample_suppliers,
+            [],
+            quotations,
+        )
+
+        assert "Primary conditional candidate: Alpha Green Packaging" in answer
+        assert "Secondary candidate: Gamma Discrepant Entity" in answer
+        assert "Disqualified: Beta Corrugated Boxes Ltd" in answer
+        assert "authentic TDS" in answer
+        assert "independent OTR/WVTR laboratory reports" in answer
+        assert "freight and logistics breakdown" in answer
+        assert "duties and taxes breakdown" in answer
+        assert "No award or purchase order is created" in answer
 
     def test_otr_comparison_does_not_infer_values_when_no_quotations_exist(
         self, temp_db_path, sample_suppliers, sample_brief
