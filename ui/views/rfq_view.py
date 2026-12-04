@@ -337,9 +337,12 @@ def render_rfq_view(
                             sub_name = st.text_input("Your Name / Procurement Role", value="", placeholder="Enter your name or role", key=f"sub_name_{rfq.rfq_id}")
                             sub_notes = st.text_input("Submission Notes", value="", placeholder="Enter submission notes", key=f"sub_notes_{rfq.rfq_id}")
                             if st.form_submit_button("Submit for Approval"):
-                                service.submit_rfq_for_approval(rfq.rfq_id, sub_name, sub_notes)
-                                st.success("RFQ submitted for formal approval!")
-                                st.rerun()
+                                try:
+                                    service.submit_rfq_for_approval(rfq.rfq_id, sub_name, sub_notes)
+                                    st.success("RFQ submitted for formal approval!")
+                                    st.rerun()
+                                except DataValidationError as e:
+                                    st.error(str(e))
 
                     elif rfq.status == RFQStatus.PENDING_APPROVAL:
                         st.markdown("##### ⚖️ Action: Human Reviewer Sign-Off Gate")
