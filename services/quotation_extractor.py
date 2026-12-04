@@ -1041,7 +1041,8 @@ class QuotationDataExtractor:
         # Do not accept OCR noise, labels, or arbitrary text as a technical result.
         otr = None
         m_otr = re.search(
-            r"(?:otr|oxygen\s*transmission\s*rate)\s*[:=-]?\s*"
+            r"(?:otr|oxygen\s*transmission\s*rate)\s*"
+            r"(?:(?:[:=]|is)\s*)?[<>≤≥]?\s*"
             r"([0-9]+(?:\.[0-9]+)?)\s*(cc\s*/\s*m[2²]\s*/\s*(?:day|24h))",
             text,
             re.I,
