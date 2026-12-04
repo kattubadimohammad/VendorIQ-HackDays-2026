@@ -434,17 +434,42 @@ def render_quotation_view(
             st.markdown("##### 📍 Extraction Provenance Lineage")
             if active_quote.commercial.provenance_map:
                 prov_df_rows = []
-                for f_name, p in active_quote.commercial.provenance_map.items():
+                tracked_fields = (
+                    "quoted_unit_price", "quoted_quantity", "min_order_quantity",
+                    "lead_time_weeks", "payment_terms", "incoterms",
+                )
+                for f_name in tracked_fields:
+                    p = active_quote.commercial.provenance_map.get(f_name)
                     field_value = getattr(active_quote.commercial, f_name, None)
                     is_missing = field_value is None or (isinstance(field_value, str) and not field_value.strip())
+                    is_manual_pending = (
+                        not is_missing
+                        and active_quote.status == QuotationStatus.UNDER_REVIEW
+                        and p is not None
+                        and p.extraction_method == ExtractionMethod.MANUAL_ENTRY
+                    )
                     prov_df_rows.append({
                         "Field": f_name,
-                        "Source Reference": p.page_or_cell_reference or "N/A",
-                        "Raw Extracted Text": "Not provided" if is_missing else (p.raw_value or "N/A"),
-                        "Method": p.extraction_method.value,
-                        "Confidence": f"{p.confidence * 100:.0f}%" if p.confidence is not None and not is_missing else "N/A",
-                        "Status": "MISSING" if is_missing else p.status.value,
-                        "Confirmed By": "—" if is_missing else (p.confirmed_by or "Pending Buyer Review"),
+                        "Source Reference": (p.page_or_cell_reference or "N/A") if p else "N/A",
+                        "Raw Extracted Text": "Not provided" if is_missing else (
+                            p.raw_value if p and p.raw_value else str(field_value)
+                        ),
+                        "Method": p.extraction_method.value if p else "MANUAL_ENTRY",
+                        "Confidence": (
+                            f"{p.confidence * 100:.0f}%"
+                            if p and p.confidence is not None and not is_missing and not is_manual_pending
+                            else "N/A"
+                        ),
+                        "Status": "MISSING" if is_missing else (
+                            "PENDING_CONFIRMATION" if is_manual_pending else (
+                                p.status.value if p else "PENDING_CONFIRMATION"
+                            )
+                        ),
+                        "Confirmed By": "—" if is_missing else (
+                            "Pending Buyer Review" if is_manual_pending or p is None else (
+                                p.confirmed_by or "Pending Buyer Review"
+                            )
+                        ),
                     })
                 st.dataframe(pd.DataFrame(prov_df_rows), width="stretch")
             else:
