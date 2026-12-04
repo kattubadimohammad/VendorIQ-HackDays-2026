@@ -678,3 +678,86 @@ class TestGroundedCopilotContextRanking:
         assert all(f"- #{rank} " in candidate_lines[rank - 1] for rank in range(1, 9))
         assert "Hotel Packaging" not in context
         assert "India Packaging" not in context
+
+
+class TestQuotationAwareCopilotFallback:
+    """Regression tests for quotation-level grounding in offline chat."""
+
+    def test_otr_comparison_uses_latest_quotation_records_and_preserves_rejection(
+        self, temp_db_path, sample_suppliers, sample_brief
+    ):
+        repo = VendorIQRepository(db_path=temp_db_path)
+        copilot = AISourcingCopilot(repository=repo, client=None)
+        brief = sample_brief.model_copy(
+            update={"description": "Mandatory OTR ≤ 1.0 cc/m²/day for flexible barrier packaging."}
+        )
+
+        def quotation(supplier_id, company_name, quote_id, status, otr, price, freight, duties):
+            return SimpleNamespace(
+                supplier_id=supplier_id,
+                company_name=company_name,
+                quotation_id=quote_id,
+                version=2,
+                status=SimpleNamespace(value=status),
+                compliance=SimpleNamespace(
+                    otr_value=otr,
+                    has_tds_document=False,
+                    test_standards_cited=["ASTM D3985"],
+                ),
+                commercial=SimpleNamespace(
+                    quoted_unit_price=price,
+                    quoted_currency="USD",
+                    quoted_quantity=50000,
+                    min_order_quantity=10000,
+                    lead_time_weeks=4,
+                    incoterms=SimpleNamespace(value="FOB"),
+                    is_freight_included=False,
+                    is_tax_included=False,
+                    freight_charges=freight,
+                    taxes_and_duties=duties,
+                    are_cost_inputs_complete=False,
+                ),
+                reviewer_notes=None,
+            )
+
+        quotations = [
+            quotation("SUPP_1", "Alpha Green Packaging", "QUOTE-ALPHA", "UNDER_REVIEW", "0.8", 1.52, None, None),
+            quotation("SUPP_2", "Beta Corrugated Boxes Ltd", "QUOTE-BETA", "REJECTED", "1.6", 1.28, None, None),
+            quotation("SUPP_3", "Gamma Discrepant Entity", "QUOTE-GAMMA", "UNDER_REVIEW", "0.9", 1.645, None, None),
+        ]
+
+        answer = copilot._build_deterministic_chat_response(
+            "Compare all quotations and apply mandatory OTR compliance.",
+            brief,
+            sample_suppliers,
+            [],
+            quotations,
+        )
+
+        assert "Alpha Green Packaging: WITHIN SUPPLIER-DECLARED LIMIT" in answer
+        assert "Beta Corrugated Boxes Ltd: REJECTED — FAILS MANDATORY LIMIT" in answer
+        assert "Gamma Discrepant Entity: WITHIN SUPPLIER-DECLARED LIMIT" in answer
+        assert "supplier-declared OTR" in answer
+        assert "TDS attached: No" in answer
+        assert "landed-cost inputs incomplete" in answer
+        assert "independent proof of compliance" in answer
+
+    def test_otr_comparison_does_not_infer_values_when_no_quotations_exist(
+        self, temp_db_path, sample_suppliers, sample_brief
+    ):
+        repo = VendorIQRepository(db_path=temp_db_path)
+        copilot = AISourcingCopilot(repository=repo, client=None)
+        brief = sample_brief.model_copy(
+            update={"description": "Mandatory OTR ≤ 1.0 cc/m²/day."}
+        )
+
+        answer = copilot._build_deterministic_chat_response(
+            "Compare suppliers against the OTR requirement.",
+            brief,
+            sample_suppliers,
+            [],
+            [],
+        )
+
+        assert "No quotation records are persisted" in answer
+        assert "NOT ASSESSED" in answer
