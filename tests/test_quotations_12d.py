@@ -1020,7 +1020,7 @@ class TestQuotationExtractionMissingValueSafeguards:
         lines = [
             "SUPPLIER QUOTATION",
             "Unit Price: Not stated",
-            "OTR: H$4\u201cRbn",
+            "OTR: H$4Rbn",
             "Structure: Multi-layer barrier film",
             "Delivery Terms: FOB",
         ]
