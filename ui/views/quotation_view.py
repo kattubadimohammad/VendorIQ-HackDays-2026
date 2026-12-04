@@ -785,7 +785,14 @@ def render_quotation_view(
                     for token in ("barrier", "evoh", "alu foil", "high barrier")
                 )
                 award_evidence_ready = not barrier_brief or award_candidate.compliance.has_tds_document
-                award_ready = award_eligible and award_evidence_ready
+                commercial_inputs_ready = all((
+                    award_candidate.commercial.quoted_quantity is not None,
+                    award_candidate.commercial.min_order_quantity is not None,
+                    award_candidate.commercial.lead_time_weeks is not None,
+                ))
+                award_ready = award_eligible and award_evidence_ready and commercial_inputs_ready
+                if not commercial_inputs_ready:
+                    st.error("🚫 Award blocked: quoted quantity, MOQ, and production lead time must be confirmed before award review.")
                 if not award_eligible:
                     st.error(
                         "🚫 Award blocked by mandatory technical requirements: "
