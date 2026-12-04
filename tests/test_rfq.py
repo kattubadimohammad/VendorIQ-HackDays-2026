@@ -27,6 +27,10 @@ from core.models import (
     RFQSupplierTarget,
     RFQDocumentRecord,
     ShortlistStatus,
+    QuotationStatus,
+    QuotationCommercialData,
+    QuotationTechnicalCompliance,
+    SupplierQuotation,
 )
 from core.exceptions import DataValidationError
 from db.connection import get_db_connection, init_db
@@ -576,3 +580,100 @@ def test_rfq_view_import_and_signature():
     sig = inspect.signature(render_rfq_view)
     params = list(sig.parameters.keys())
     assert params == ["service", "brief", "suppliers", "evaluations"]
+
+
+def _create_technical_disqualification_quote(repo, rfq, reasons):
+    """Create a linked quotation carrying explicit technical failure reasons."""
+    quote = SupplierQuotation(
+        quotation_id="QUOTE-TECH-GATE-001",
+        rfq_id=rfq.rfq_id,
+        supplier_id=rfq.supplier_id,
+        brief_id=rfq.brief_id,
+        company_name=rfq.supplier.company_name,
+        status=QuotationStatus.REJECTED,
+        commercial=QuotationCommercialData(
+            quoted_currency="USD",
+            quoted_unit_price=1.28,
+        ),
+        compliance=QuotationTechnicalCompliance(
+            product_category="Flexible Packaging",
+            structure_description="PET/Met-BOPP/PE",
+            mandatory_requirements_met=False,
+            disqualification_reasons=reasons,
+        ),
+    )
+    return repo.create_quotation(quote)
+
+
+def test_rfq_cannot_enter_review_when_latest_quote_is_technically_disqualified(repo, sample_rfq_record):
+    """Explicit non-compensable technical failures block RFQ review progression."""
+    repo.create_supplier_rfq(sample_rfq_record)
+    _create_technical_disqualification_quote(
+        repo,
+        sample_rfq_record,
+        ["OTR 1.6 exceeds mandatory maximum 1.0 cc/m2/day."],
+    )
+
+    with pytest.raises(DataValidationError, match="RFQ progression blocked.*OTR 1.6"):
+        repo.transition_rfq_status(
+            sample_rfq_record.rfq_id,
+            RFQStatus.PENDING_APPROVAL,
+            changed_by="Buyer",
+            comments="Submit for review",
+        )
+
+
+def test_rfq_approval_is_blocked_if_technical_disqualification_arrives_after_submission(repo, sample_rfq_record):
+    """Approval rechecks the latest quotation, preventing a stale pending RFQ from bypassing the gate."""
+    repo.create_supplier_rfq(sample_rfq_record)
+    repo.transition_rfq_status(
+        sample_rfq_record.rfq_id,
+        RFQStatus.PENDING_APPROVAL,
+        changed_by="Buyer",
+        comments="Submitted before quote review",
+    )
+    _create_technical_disqualification_quote(
+        repo,
+        sample_rfq_record,
+        ["OTR 1.6 exceeds mandatory maximum 1.0 cc/m2/day."],
+    )
+
+    with pytest.raises(DataValidationError, match="RFQ progression blocked.*OTR 1.6"):
+        repo.transition_rfq_status(
+            sample_rfq_record.rfq_id,
+            RFQStatus.APPROVED,
+            changed_by="Approver",
+            comments="Approval must not proceed",
+        )
+
+
+def test_rfq_review_is_allowed_when_latest_quote_has_no_technical_disqualification(repo, sample_rfq_record):
+    """Commercially incomplete or evidence-pending quotes are not misclassified as technical failures."""
+    repo.create_supplier_rfq(sample_rfq_record)
+    quote = SupplierQuotation(
+        quotation_id="QUOTE-TECH-GATE-PASS-001",
+        rfq_id=sample_rfq_record.rfq_id,
+        supplier_id=sample_rfq_record.supplier_id,
+        brief_id=sample_rfq_record.brief_id,
+        company_name=sample_rfq_record.supplier.company_name,
+        status=QuotationStatus.UNDER_REVIEW,
+        commercial=QuotationCommercialData(
+            quoted_currency="USD",
+            quoted_unit_price=1.52,
+        ),
+        compliance=QuotationTechnicalCompliance(
+            product_category="Flexible Packaging",
+            structure_description="PET/Met-BOPP/PE",
+            mandatory_requirements_met=True,
+            disqualification_reasons=[],
+        ),
+    )
+    repo.create_quotation(quote)
+
+    updated = repo.transition_rfq_status(
+        sample_rfq_record.rfq_id,
+        RFQStatus.PENDING_APPROVAL,
+        changed_by="Buyer",
+        comments="Submit technically eligible quote for review",
+    )
+    assert updated.status == RFQStatus.PENDING_APPROVAL
