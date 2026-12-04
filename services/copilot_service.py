@@ -40,6 +40,7 @@ from core.provenance import ProvenanceClassification
 from db.repository import VendorIQRepository
 from services.data_quality_auditor import SupplierQualityAuditor, DataQualityAuditReport
 from services.evaluation_engine import SupplierEvaluationEngine
+from services.quotation_comparison import QuotationComparisonEngine
 
 logger = logging.getLogger(__name__)
 
@@ -549,6 +550,76 @@ class AISourcingCopilot:
                 "and complete buyer/facility verification before award. A rejected quotation remains ineligible unless a new reviewed quotation revision is submitted."
             )
             return "\n".join(lines)
+
+        # Quotation-decision questions use the same deterministic comparison engine
+        # as the Quotations & Analysis screen, rather than a generic evidence response.
+        decision_intent = (
+            ("primary" in q_lower and ("secondary" in q_lower or "quotation" in q_lower or "quote" in q_lower))
+            or ("disqualified" in q_lower and ("quotation" in q_lower or "quote" in q_lower or "supplier" in q_lower))
+            or ("before award" in q_lower and ("commercial" in q_lower or "evidence" in q_lower))
+        )
+        if decision_intent and quotations:
+            matrix = QuotationComparisonEngine().compare_quotations(
+                quotations=quotations,
+                brief=brief,
+                target_currency="USD",
+            )
+            lines.append("**Quotation decision review — deterministic comparison**")
+            lines.append(
+                "Recommendations use the same quotation comparison engine as Quotations & Analysis. "
+                "Prices are supplier-declared; missing freight or duties prevent a reliable landed-cost comparison."
+            )
+            if matrix.primary_recommendation:
+                primary = matrix.primary_recommendation
+                lines.append(
+                    f"\\n**Primary conditional candidate: {primary.company_name}.** "
+                    f"Quoted base price: {primary.quoted_unit_price:.4f} {primary.quoted_currency}/unit; "
+                    f"normalized base price: {primary.normalized_base_unit_price:.4f} {matrix.target_currency}/unit. "
+                    f"Recommendation: {primary.recommendation_type.value}. {primary.recommendation_notes}"
+                )
+            if matrix.secondary_recommendation:
+                secondary = matrix.secondary_recommendation
+                lines.append(
+                    f"\\n**Secondary candidate: {secondary.company_name}.** "
+                    f"Quoted base price: {secondary.quoted_unit_price:.4f} {secondary.quoted_currency}/unit; "
+                    f"normalized base price: {secondary.normalized_base_unit_price:.4f} {matrix.target_currency}/unit. "
+                    f"Recommendation: {secondary.recommendation_type.value}. {secondary.recommendation_notes}"
+                )
+            for rejected in matrix.disqualified_candidates:
+                reasons = "; ".join(dict.fromkeys(rejected.disqualification_reasons))
+                lines.append(
+                    f"\\n**Disqualified: {rejected.company_name}.** "
+                    f"Quoted base price: {rejected.quoted_unit_price:.4f} {rejected.quoted_currency}/unit. "
+                    f"Reason: {reasons}. A lower price cannot offset a mandatory technical failure."
+                )
+
+            lines.append("\\n**Outstanding requirements before any award**")
+            for quote in quotations:
+                commercial = quote.commercial
+                compliance = quote.compliance
+                gaps = []
+                if not compliance.has_tds_document:
+                    gaps.append("authentic TDS")
+                gaps.append("independent OTR/WVTR laboratory reports with test conditions")
+                if not commercial.is_freight_included and commercial.freight_charges is None:
+                    gaps.append("freight and logistics breakdown")
+                if not commercial.is_tax_included and commercial.taxes_and_duties is None:
+                    gaps.append("duties and taxes breakdown")
+                lines.append(
+                    f"- **{quote.company_name}:** " + "; ".join(dict.fromkeys(gaps)) + ". "
+                    f"Commercial terms on file: {commercial.incoterms.value}, "
+                    f"{commercial.payment_terms or 'payment terms not provided'}, "
+                    f"lead time {commercial.lead_time_weeks or 'not provided'} weeks."
+                )
+            lines.append(
+                "Supplier-declared technical values are preliminary claims, not independent proof. "
+                "Complete document review, test-condition validation, facility and legal-entity checks, "
+                "and buyer approval before award. No award or purchase order is created by this response."
+            )
+            return "\\n".join(lines)
+        elif decision_intent:
+            lines.append("**Quotation decision review:** No quotation records are persisted for this active brief; primary/secondary recommendations cannot be established.")
+            return "\\n".join(lines)
 
         # Handle explicit multi-supplier comparisons before broad topic keywords.
         comparison_intent = any(term in q_lower for term in ("compare", "comparison", "strongest sourcing fit", "which supplier"))
