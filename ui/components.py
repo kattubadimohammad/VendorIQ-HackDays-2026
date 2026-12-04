@@ -22,10 +22,10 @@ def render_header(subtitle: str = "AI-Powered Autonomous Procurement Intelligenc
                 </div>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                     <span style="background-color: #065F46; color: #D1FAE5; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600;">
-                        ● Runtime: Local SQLite Read Mode (Zero API Calls)
+                        ● Runtime: Offline SQLite Demo Mode
                     </span>
                     <span style="background-color: #1E40AF; color: #DBEAFE; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600;">
-                        Crustdata Search: 0.6 Credits ($0.00 USD)
+                        Crustdata API: Not used in this demo
                     </span>
                     <span style="background-color: #374151; color: #F3F4F6; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600;">
                         Active Connection: None
