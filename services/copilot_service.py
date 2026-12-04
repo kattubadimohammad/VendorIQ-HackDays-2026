@@ -403,7 +403,7 @@ class AISourcingCopilot:
             )
 
         if quotations:
-            lines.append("\\nLATEST QUOTATIONS FOR THIS BRIEF (supplier-declared fields; not independent verification):")
+            lines.append("\nLATEST QUOTATIONS FOR THIS BRIEF (supplier-declared fields; not independent verification):")
             for quote in quotations:
                 commercial = quote.commercial
                 compliance = quote.compliance
@@ -420,7 +420,7 @@ class AISourcingCopilot:
                 )
             lines.append("Quotation values are supplier-declared unless independently supported by attached evidence. Workflow status is a recorded database status.")
         else:
-            lines.append("\\nLATEST QUOTATIONS: No quotation records are persisted for this active brief.")
+            lines.append("\nLATEST QUOTATIONS: No quotation records are persisted for this active brief.")
         audit_report = self.auditor.audit_records(suppliers)
         flagged_mismatches = audit_report.flagged_suppliers_for_review
         if flagged_mismatches:
@@ -572,7 +572,7 @@ class AISourcingCopilot:
             if matrix.primary_recommendation:
                 primary = matrix.primary_recommendation
                 lines.append(
-                    f"\\n**Primary conditional candidate: {primary.company_name}.** "
+                    f"\n**Primary conditional candidate: {primary.company_name}.** "
                     f"Quoted base price: {primary.quoted_unit_price:.4f} {primary.quoted_currency}/unit; "
                     f"normalized base price: {primary.normalized_base_unit_price:.4f} {matrix.target_currency}/unit. "
                     f"Recommendation: {primary.recommendation_type.value}. {primary.recommendation_notes}"
@@ -580,7 +580,7 @@ class AISourcingCopilot:
             if matrix.secondary_recommendation:
                 secondary = matrix.secondary_recommendation
                 lines.append(
-                    f"\\n**Secondary candidate: {secondary.company_name}.** "
+                    f"\n**Secondary candidate: {secondary.company_name}.** "
                     f"Quoted base price: {secondary.quoted_unit_price:.4f} {secondary.quoted_currency}/unit; "
                     f"normalized base price: {secondary.normalized_base_unit_price:.4f} {matrix.target_currency}/unit. "
                     f"Recommendation: {secondary.recommendation_type.value}. {secondary.recommendation_notes}"
@@ -588,12 +588,12 @@ class AISourcingCopilot:
             for rejected in matrix.disqualified_candidates:
                 reasons = "; ".join(dict.fromkeys(rejected.disqualification_reasons))
                 lines.append(
-                    f"\\n**Disqualified: {rejected.company_name}.** "
+                    f"\n**Disqualified: {rejected.company_name}.** "
                     f"Quoted base price: {rejected.quoted_unit_price:.4f} {rejected.quoted_currency}/unit. "
                     f"Reason: {reasons}. A lower price cannot offset a mandatory technical failure."
                 )
 
-            lines.append("\\n**Outstanding requirements before any award**")
+            lines.append("\n**Outstanding requirements before any award**")
             for quote in quotations:
                 commercial = quote.commercial
                 compliance = quote.compliance
@@ -616,10 +616,10 @@ class AISourcingCopilot:
                 "Complete document review, test-condition validation, facility and legal-entity checks, "
                 "and buyer approval before award. No award or purchase order is created by this response."
             )
-            return "\\n".join(lines)
+            return "\n".join(lines)
         elif decision_intent:
             lines.append("**Quotation decision review:** No quotation records are persisted for this active brief; primary/secondary recommendations cannot be established.")
-            return "\\n".join(lines)
+            return "\n".join(lines)
 
         # Handle explicit multi-supplier comparisons before broad topic keywords.
         comparison_intent = any(term in q_lower for term in ("compare", "comparison", "strongest sourcing fit", "which supplier"))
