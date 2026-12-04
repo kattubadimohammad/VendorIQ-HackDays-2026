@@ -304,26 +304,17 @@ class QuotationService:
                 "Cannot confirm quotation: Critical commercial field 'quoted_unit_price' must be greater than 0.0. "
                 "Explicit buyer input is required."
             )
-        if confirmed_commercial.quoted_quantity <= 0:
-            raise DataValidationError(
-                "Cannot confirm quotation: Critical commercial field 'quoted_quantity' must be greater than 0. "
-                "Explicit buyer input is required."
-            )
-        if confirmed_commercial.lead_time_weeks <= 0:
-            raise DataValidationError(
-                "Cannot confirm quotation: Critical commercial field 'lead_time_weeks' must be greater than 0. "
-                "Explicit buyer input is required."
-            )
-        if not confirmed_commercial.payment_terms or not confirmed_commercial.payment_terms.strip() or "unspecified" in confirmed_commercial.payment_terms.lower():
-            raise DataValidationError(
-                "Cannot confirm quotation: Critical commercial field 'payment_terms' is missing or unspecified. "
-                "Explicit buyer input is required."
-            )
+        # Quantity, MOQ, lead time, and payment terms may be absent in the supplier submission.
+        # Preserve them as missing; the comparison and award gates disclose/block as appropriate.
+
 
         now = datetime.now(timezone.utc)
 
         # Ensure all critical commercial fields are represented in the provenance map
-        for crit_fld in ("quoted_unit_price", "quoted_quantity", "lead_time_weeks", "payment_terms", "incoterms"):
+        for crit_fld in ("quoted_unit_price", "quoted_quantity", "min_order_quantity", "lead_time_weeks", "payment_terms", "incoterms"):
+            # Do not create a buyer-confirmed provenance record for a field that remains absent.
+            if getattr(confirmed_commercial, crit_fld, None) is None:
+                continue
             if crit_fld not in confirmed_commercial.provenance_map:
                 confirmed_commercial.provenance_map[crit_fld] = FieldExtractionProvenance(
                     field_name=crit_fld,
