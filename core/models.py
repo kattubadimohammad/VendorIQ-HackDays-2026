@@ -1172,8 +1172,34 @@ class QuotationTechnicalCompliance(BaseModel):
         default_factory=dict,
         description="Grounding against Phase 9 evidence tiers (VERIFIED, SELF_REPORTED, UNVERIFIED, MISSING)"
     )
-    has_tds_document: bool = Field(default=False, description="True if authentic Technical Data Sheet is attached")
-    has_independent_lab_report: bool = Field(default=False, description="True only after an independent laboratory report for required barrier metrics is attached and human-reviewed")
+    supplier_declared_tds_available: bool = Field(
+        default=False,
+        description="True if quotation text states a Technical Data Sheet or test report is attached/available (supplier declaration only, never independently verified)"
+    )
+    supplier_declared_lab_report_available: bool = Field(
+        default=False,
+        description="True if quotation text states an independent laboratory report is attached/provided (supplier declaration only, never independently verified)"
+    )
+    has_tds_document: bool = Field(
+        default=False,
+        description="True only when an attached Technical Data Sheet is recorded as present and human-reviewed (never inferred solely from supplier quotation text)"
+    )
+    has_independent_lab_report: bool = Field(
+        default=False,
+        description="True only after an independent laboratory report for required barrier metrics is attached and human-reviewed (never inferred solely from supplier quotation text)"
+    )
+    tds_human_reviewed: bool = Field(
+        default=False,
+        description="True only when a human buyer explicitly records having inspected an attached Technical Data Sheet"
+    )
+    lab_report_human_reviewed: bool = Field(
+        default=False,
+        description="True only when a human buyer explicitly records having inspected an attached independent laboratory report"
+    )
+    independently_verified: bool = Field(
+        default=False,
+        description="True only when third-party laboratory or certifying-body verification has been independently authenticated"
+    )
     mandatory_requirements_met: bool = Field(
         default=False,
         description="True only if all hard RFQ specifications (barrier, standards) are fully satisfied"
@@ -1298,7 +1324,13 @@ class QuotationComparisonRow(BaseModel):
     wvtr_value: Optional[str] = Field(default=None)
     test_standards_cited: List[str] = Field(default_factory=list)
     certifications_offered: List[str] = Field(default_factory=list)
+    supplier_declared_tds_available: bool = Field(default=False)
+    supplier_declared_lab_report_available: bool = Field(default=False)
     has_tds_document: bool = Field(default=False)
+    has_independent_lab_report: bool = Field(default=False)
+    tds_human_reviewed: bool = Field(default=False)
+    lab_report_human_reviewed: bool = Field(default=False)
+    independently_verified: bool = Field(default=False)
     evidence_status_map: Dict[str, EvidenceStatus] = Field(default_factory=dict)
     mandatory_requirements_met: bool = Field(default=True)
     disqualification_reasons: List[str] = Field(default_factory=list)

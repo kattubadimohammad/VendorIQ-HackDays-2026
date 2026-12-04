@@ -66,6 +66,25 @@ def _ensure_rfq_for_supplier(service: DashboardDataService, brief, supplier, use
     return created.rfq_id
 
 
+def format_comparison_evidence_tier(row: QuotationComparisonRow) -> str:
+    """
+    Format comparison evidence tier without conflating supplier claims,
+    document attachment/human review, and independent verification.
+    Never labels has_tds_document=True alone as independently VERIFIED.
+    """
+    if row.independently_verified and row.has_tds_document and row.has_independent_lab_report:
+        return "INDEPENDENTLY VERIFIED"
+    if row.has_tds_document and row.has_independent_lab_report:
+        return "TDS + LAB REVIEWED (UNVERIFIED)"
+    if row.has_tds_document:
+        return "TDS RECORDED (LAB MISSING / UNVERIFIED)"
+    if row.has_independent_lab_report:
+        return "LAB RECORDED (TDS MISSING / UNVERIFIED)"
+    if row.supplier_declared_tds_available or row.supplier_declared_lab_report_available:
+        return "SUPPLIER-DECLARED ONLY (UNVERIFIED)"
+    return "SELF-REPORTED"
+
+
 def render_quotation_view(
     service: DashboardDataService,
     brief: SourcingBrief,
@@ -301,8 +320,13 @@ def render_quotation_view(
                         with t_col2:
                             st.write(f"**Standards Cited**: {', '.join(draft.compliance.test_standards_cited) or 'None'}")
                             st.write(f"**Certifications**: {', '.join(draft.compliance.certifications_offered) or 'None'}")
-                            st.write(f"**Authentic TDS Document**: `{'Attached' if draft.compliance.has_tds_document else 'Missing'}`")
-                            st.write(f"**Mandatory Requirements Met**: `{'Yes' if draft.compliance.mandatory_requirements_met else 'No'}`")
+                            tds_decl = "Declared in text (unverified)" if draft.compliance.supplier_declared_tds_available else "Not stated"
+                            lab_decl = "Declared in text (unverified)" if draft.compliance.supplier_declared_lab_report_available else "Not stated"
+                            st.write(f"**Supplier TDS Statement**: `{tds_decl}`")
+                            st.write(f"**Supplier Lab Report Statement**: `{lab_decl}`")
+                            st.write(f"**Human-Reviewed Documents**: `{'Yes' if (draft.compliance.has_tds_document and draft.compliance.has_independent_lab_report) else 'Pending buyer review'}`")
+                            st.write(f"**Independent Verification**: `{'Verified' if draft.compliance.independently_verified else 'Not independently verified'}`")
+                            st.write(f"**Mandatory Requirements Met**: `{'Yes' if draft.compliance.mandatory_requirements_met else 'No (pending review)'}`")
 
                         # Ingest & Persist Button
                         if st.button("💾 Persist Quotation into SQLite", type="primary", key="btn_persist_quote"):
@@ -586,6 +610,35 @@ def render_quotation_view(
                         disabled=not tax_provided,
                     ) if tax_provided else (0.0 if tax_zero_confirmed else None)
 
+                st.markdown("##### 📄 Documentary Evidence & Human Review (Not Independent Verification)")
+                tds_claim_label = (
+                    "Declared in quote text (unverified)"
+                    if active_quote.compliance.supplier_declared_tds_available
+                    else "Not stated in quote text"
+                )
+                lab_claim_label = (
+                    "Declared in quote text (unverified)"
+                    if active_quote.compliance.supplier_declared_lab_report_available
+                    else "Not stated in quote text"
+                )
+                verif_label = (
+                    "Independently verified"
+                    if active_quote.compliance.independently_verified
+                    else "Not independently verified"
+                )
+                st.caption(
+                    f"Supplier Quote Text Claims — TDS: {tds_claim_label} | Lab Report: {lab_claim_label} | "
+                    f"3rd-Party Status: {verif_label}. Human review confirms document inspection only."
+                )
+                conf_tds_reviewed = st.checkbox(
+                    "Human buyer opened and reviewed attached Technical Data Sheet (TDS) (does not verify 3rd-party issuer)",
+                    value=bool(active_quote.compliance.tds_human_reviewed or active_quote.compliance.has_tds_document),
+                )
+                conf_lab_reviewed = st.checkbox(
+                    "Human buyer opened and reviewed attached Independent Laboratory OTR/WVTR Report (does not verify 3rd-party issuer)",
+                    value=bool(active_quote.compliance.lab_report_human_reviewed or active_quote.compliance.has_independent_lab_report),
+                )
+
                 provided_fields = ["unit price", "currency", "Incoterms"]
                 if conf_qty is not None:
                     provided_fields.append("quoted quantity")
@@ -623,10 +676,24 @@ def render_quotation_view(
                     updated_comm.freight_charges = conf_freight
                     updated_comm.taxes_and_duties = conf_tax
 
+                    updated_comp = active_quote.compliance.model_copy(deep=True)
+                    updated_comp.has_tds_document = bool(conf_tds_reviewed)
+                    updated_comp.tds_human_reviewed = bool(conf_tds_reviewed)
+                    updated_comp.has_independent_lab_report = bool(conf_lab_reviewed)
+                    updated_comp.lab_report_human_reviewed = bool(conf_lab_reviewed)
+                    updated_comp.independently_verified = bool(active_quote.compliance.independently_verified)
+                    updated_comp.mandatory_requirements_met = bool(
+                        updated_comp.otr_value
+                        and updated_comp.has_tds_document
+                        and updated_comp.has_independent_lab_report
+                        and not updated_comp.disqualification_reasons
+                    )
+
                     confirmed = service.confirm_and_validate_quotation(
                         quotation_id=active_quote.quotation_id,
                         user_name=buyer_user_name,
                         confirmed_commercial=updated_comm,
+                        confirmed_compliance=updated_comp,
                         notes=conf_notes,
                     )
                     st.success(f"Quotation `{confirmed.quotation_id}` confirmed and promoted to UNDER_REVIEW!")
@@ -735,9 +802,8 @@ def render_quotation_view(
                 # Technical Status Badge
                 tech_display = "✅ Compliant" if r.mandatory_requirements_met else "❌ Disqualified"
 
-                # Evidence tier
-                has_tds = r.has_tds_document
-                tier_label = "VERIFIED (TDS)" if has_tds else "SELF-REPORTED"
+                # Evidence tier: never label has_tds_document=True alone as independently VERIFIED.
+                tier_label = format_comparison_evidence_tier(r)
 
                 matrix_rows.append({
                     "Supplier": r.company_name,
@@ -752,6 +818,7 @@ def render_quotation_view(
                     "Incoterms": r.incoterms.value,
                     "Technical Status": tech_display,
                     "Evidence Tier": tier_label,
+                    "3rd-Party Verified": "Verified" if r.independently_verified else "No",
                     "Overall Score": f"{r.overall_comparison_score:.1f}",
                     "Category": r.recommendation_type.value,
                 })

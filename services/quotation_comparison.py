@@ -417,7 +417,15 @@ class TechnicalComplianceEvaluator:
         # not independently verified technical compliance. Preserve that distinction.
         if is_barrier_mandated and not comp.has_tds_document:
             notes_parts.append(
-                "Technical evidence gap: authentic TDS/laboratory evidence was not attached; barrier performance remains unverified."
+                "Technical evidence gap: authentic TDS/laboratory evidence was not reviewed/attached; barrier performance remains unverified."
+            )
+        elif is_barrier_mandated and not comp.has_independent_lab_report:
+            notes_parts.append(
+                "Technical evidence gap: independent laboratory report has not been attached/reviewed; barrier claims remain unverified."
+            )
+        elif is_barrier_mandated and not comp.independently_verified:
+            notes_parts.append(
+                "Buyer-reviewed TDS and lab report recorded; third-party laboratory authentication has not been independently verified."
             )
 
         # 2. Inherit existing disqualification reasons from quotation parsing
@@ -559,7 +567,7 @@ class QuotationComparisonEngine:
 
             # 4. Credibility & Evidence Score
             cred_score = 50.0
-            # TDS attached provides verified tier
+            # Human-reviewed TDS improves documentary completeness (not independent verification)
             if comp.has_tds_document:
                 cred_score += 30.0
             # ISO/BRCGS certifications
@@ -603,7 +611,13 @@ class QuotationComparisonEngine:
                 wvtr_value=comp.wvtr_value,
                 test_standards_cited=comp.test_standards_cited,
                 certifications_offered=comp.certifications_offered,
+                supplier_declared_tds_available=comp.supplier_declared_tds_available,
+                supplier_declared_lab_report_available=comp.supplier_declared_lab_report_available,
                 has_tds_document=comp.has_tds_document,
+                has_independent_lab_report=comp.has_independent_lab_report,
+                tds_human_reviewed=comp.tds_human_reviewed,
+                lab_report_human_reviewed=comp.lab_report_human_reviewed,
+                independently_verified=comp.independently_verified,
                 evidence_status_map=comp.evidence_status_map,
                 mandatory_requirements_met=is_compliant,
                 disqualification_reasons=disquals,

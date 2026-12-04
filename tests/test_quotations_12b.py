@@ -197,13 +197,21 @@ class TestPDFQuotationExtraction:
         assert price_prov.status == ExtractionFieldStatus.PENDING_CONFIRMATION
 
         # 3. Technical compliance verification
+        # Quotation text claims TDS/lab reports are attached, which is ONLY a supplier declaration;
+        # automated extraction must NEVER treat supplier text as human-reviewed or VERIFIED.
         assert draft.compliance.thickness_microns == 77.0
         assert "ASTM D3985" in draft.compliance.test_standards_cited
         assert "ASTM F1249" in draft.compliance.test_standards_cited
         assert "ISO 9001" in draft.compliance.certifications_offered
-        assert draft.compliance.has_tds_document is True
-        assert draft.compliance.mandatory_requirements_met is True
-        assert draft.compliance.evidence_status_map[EvidenceCategory.BARRIER_FILM_EXPERIENCE.value] == EvidenceStatus.VERIFIED
+        assert draft.compliance.supplier_declared_tds_available is True
+        assert draft.compliance.has_tds_document is False
+        assert draft.compliance.has_independent_lab_report is False
+        assert draft.compliance.tds_human_reviewed is False
+        assert draft.compliance.lab_report_human_reviewed is False
+        assert draft.compliance.independently_verified is False
+        assert draft.compliance.mandatory_requirements_met is False
+        assert draft.compliance.evidence_status_map[EvidenceCategory.BARRIER_FILM_EXPERIENCE.value] == EvidenceStatus.SELF_REPORTED
+        assert draft.compliance.evidence_status_map[EvidenceCategory.SUSTAINABILITY_CERTIFICATIONS.value] == EvidenceStatus.SELF_REPORTED
 
         # Zero missing fields on standard quote
         assert len(draft.missing_fields) == 0

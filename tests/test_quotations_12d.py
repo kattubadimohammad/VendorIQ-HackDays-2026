@@ -238,7 +238,11 @@ class TestQuotationIngestionWorkflow:
         assert draft.commercial.quoted_currency == "USD"
         assert draft.commercial.lead_time_weeks == 4
         assert draft.compliance.thickness_microns == 77.0
-        assert draft.compliance.has_tds_document is True
+        assert draft.compliance.supplier_declared_tds_available is True
+        assert draft.compliance.supplier_declared_lab_report_available is True
+        assert draft.compliance.has_tds_document is False
+        assert draft.compliance.has_independent_lab_report is False
+        assert draft.compliance.independently_verified is False
 
         # 2. Ingest and Persist
         saved_quote = isolated_service.ingest_quotation_file(
@@ -742,7 +746,11 @@ class TestEndToEndQuotationWorkflowComprehensive12D:
         assert alpha_draft.commercial.quoted_unit_price == 1.45
         assert alpha_draft.commercial.quoted_currency == "USD"
         assert alpha_draft.compliance.thickness_microns == 77.0
-        assert alpha_draft.compliance.has_tds_document is True
+        assert alpha_draft.compliance.supplier_declared_tds_available is True
+        assert alpha_draft.compliance.supplier_declared_lab_report_available is True
+        assert alpha_draft.compliance.has_tds_document is False
+        assert alpha_draft.compliance.has_independent_lab_report is False
+        assert alpha_draft.compliance.independently_verified is False
         assert "quoted_unit_price" in alpha_draft.provenance_map
         assert alpha_draft.provenance_map["quoted_unit_price"].page_or_cell_reference == "Page 1"
 
@@ -840,18 +848,26 @@ class TestEndToEndQuotationWorkflowComprehensive12D:
         # =====================================================================
         # Step 4: Buyer Parameter Correction & Confirmation Gate
         # =====================================================================
-        # Correct Alpha payment terms and confirm
+        # Correct Alpha payment terms and record explicit human documentary review
+        # (never auto-inferred from supplier PDF text and not 3rd-party verified)
         alpha_corrected_comm = alpha_quote.commercial.model_copy(deep=True)
         alpha_corrected_comm.payment_terms = "Net 45 days upon technical acceptance (Negotiated)"
+        alpha_reviewed_comp = alpha_quote.compliance.model_copy(deep=True)
+        alpha_reviewed_comp.has_tds_document = True
+        alpha_reviewed_comp.tds_human_reviewed = True
+        alpha_reviewed_comp.has_independent_lab_report = True
+        alpha_reviewed_comp.lab_report_human_reviewed = True
+        alpha_reviewed_comp.mandatory_requirements_met = True
         alpha_confirmed = service.confirm_and_validate_quotation(
             quotation_id=alpha_quote.quotation_id,
             user_name="Lead Buyer Sarah",
             confirmed_commercial=alpha_corrected_comm,
-            confirmed_compliance=alpha_quote.compliance,
-            notes="Verified against official signed PDF and negotiated Net 45 terms.",
+            confirmed_compliance=alpha_reviewed_comp,
+            notes="Verified against official signed PDF and negotiated Net 45 terms; buyer reviewed TDS and lab report.",
         )
         assert alpha_confirmed.status == QuotationStatus.UNDER_REVIEW
         assert alpha_confirmed.commercial.payment_terms == "Net 45 days upon technical acceptance (Negotiated)"
+        assert alpha_confirmed.compliance.evidence_status_map[EvidenceCategory.BARRIER_FILM_EXPERIENCE.value] != EvidenceStatus.VERIFIED
 
         # Confirm Beta: Buyer marks non-compliant barrier properties
         beta_corrected_comp = beta_quote.compliance.model_copy(deep=True)

@@ -1109,19 +1109,18 @@ class QuotationDataExtractor:
             if cert.lower() in text_lower:
                 certs.append(cert)
 
-        # TDS / laboratory evidence must be explicitly stated as present.
-        # A report mention such as "Not provided" is not proof of attachment.
-        document_terms = ("technical data sheet", "tds", "test certificate", "laboratory report")
-        positive_terms = ("attached", "provided", "included", "enclosed", "submitted", "available", "yes")
-        negative_terms = ("not", "no", "without", "unavailable", "missing", "none")
-        has_tds = any(
+        # Supplier statements in quotation text that a TDS or laboratory report is attached
+        # are captured as unverified supplier declarations ONLY. They must NEVER establish
+        # human-reviewed authenticity or independent third-party verification.
+        document_terms = ("technical data sheet", "tds", "test certificate", "laboratory report", "test report", "lab report")
+        declared_tds = any(
             any(term in line for term in document_terms)
             and re.search(r"\b(?:attached|provided|included|enclosed|submitted|available|yes)\b", line)
             and not re.search(r"\b(?:not|no|without|unavailable|missing|none)\b", line)
             for line in text_lower.splitlines()
         )
 
-        has_independent_lab_report = any(
+        declared_lab_report = any(
             re.search(r"independent|accredited|third[- ]party", line)
             and re.search(r"laboratory|lab", line)
             and re.search(r"report|test report|test certificate", line)
@@ -1130,33 +1129,39 @@ class QuotationDataExtractor:
             for line in text_lower.splitlines()
         )
 
-        # Mandatory requirements check (barrier requirement)
+        # Mandatory numeric barrier extraction check
         has_barrier = otr is not None
         disqualifications = []
         if not has_barrier:
             disqualifications.append(
                 "Mandatory OTR result is missing or unreadable; a numeric value with an explicit cc/m²/day unit is required."
             )
-        if not has_tds:
-            disqualifications.append(
-                "Authentic technical data sheet or laboratory evidence is not attached; technical claims remain unverified."
-            )
 
-        # Grounding against Phase 9 evidence categories
+        # Grounding against Phase 9 evidence categories.
+        # Quotation file parsing extracts supplier-stated figures/claims only and must NEVER
+        # label them as EvidenceStatus.VERIFIED without independent third-party verification.
         evidence_map: Dict[str, EvidenceStatus] = {}
-        if has_barrier and has_tds:
-            evidence_map[EvidenceCategory.BARRIER_FILM_EXPERIENCE.value] = EvidenceStatus.VERIFIED
-        elif has_barrier:
+        if has_barrier:
             evidence_map[EvidenceCategory.BARRIER_FILM_EXPERIENCE.value] = EvidenceStatus.SELF_REPORTED
         else:
             evidence_map[EvidenceCategory.BARRIER_FILM_EXPERIENCE.value] = EvidenceStatus.MISSING
 
-        if certs and has_tds:
-            evidence_map[EvidenceCategory.SUSTAINABILITY_CERTIFICATIONS.value] = EvidenceStatus.VERIFIED
-        elif certs:
+        if certs:
             evidence_map[EvidenceCategory.SUSTAINABILITY_CERTIFICATIONS.value] = EvidenceStatus.SELF_REPORTED
         else:
             evidence_map[EvidenceCategory.SUSTAINABILITY_CERTIFICATIONS.value] = EvidenceStatus.MISSING
+
+        if declared_tds or declared_lab_report:
+            compliance_notes = (
+                "Automated technical spec extraction only. Supplier quotation text declares supporting "
+                "TDS/laboratory documentation is attached; document authenticity requires separate "
+                "human review and is not independently verified."
+            )
+        else:
+            compliance_notes = (
+                "Automated technical spec extraction only. No supporting TDS or laboratory documentation "
+                "confirmed; extracted barrier and certification claims remain self-reported and unverified."
+            )
 
         return QuotationTechnicalCompliance(
             product_category="Flexible Packaging",
@@ -1167,11 +1172,16 @@ class QuotationDataExtractor:
             test_standards_cited=standards,
             certifications_offered=certs,
             evidence_status_map=evidence_map,
-            has_tds_document=has_tds,
-            has_independent_lab_report=has_independent_lab_report,
-            mandatory_requirements_met=(otr is not None and has_tds and has_independent_lab_report),
+            supplier_declared_tds_available=declared_tds,
+            supplier_declared_lab_report_available=declared_lab_report,
+            has_tds_document=False,
+            has_independent_lab_report=False,
+            tds_human_reviewed=False,
+            lab_report_human_reviewed=False,
+            independently_verified=False,
+            mandatory_requirements_met=False,
             disqualification_reasons=disqualifications,
-            compliance_notes="Automated technical spec extraction.",
+            compliance_notes=compliance_notes,
         )
 
     # =========================================================================

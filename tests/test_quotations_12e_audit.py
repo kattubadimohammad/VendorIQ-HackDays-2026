@@ -313,8 +313,23 @@ class TestMilestone12EE2EWorkflowAudit:
         )
         assert q_alpha.status == QuotationStatus.PARSED
         assert q_alpha.version == 1
-        assert q_alpha.compliance.has_tds_document is True
-        assert q_alpha.compliance.has_independent_lab_report is True
+        assert q_alpha.compliance.supplier_declared_tds_available is True
+        assert q_alpha.compliance.supplier_declared_lab_report_available is True
+        assert q_alpha.compliance.has_tds_document is False
+        assert q_alpha.compliance.has_independent_lab_report is False
+        assert q_alpha.compliance.tds_human_reviewed is False
+        assert q_alpha.compliance.lab_report_human_reviewed is False
+        assert q_alpha.compliance.independently_verified is False
+        assert q_alpha.compliance.evidence_status_map[EvidenceCategory.BARRIER_FILM_EXPERIENCE.value] == EvidenceStatus.SELF_REPORTED
+
+        # Even though quotation text claims TDS & lab report are attached, award MUST stay blocked
+        # until a human buyer records documentary review.
+        with pytest.raises(DataValidationError, match="Technical Data Sheet"):
+            service.accept_quotation_for_award(
+                quotation_id=q_alpha.quotation_id,
+                user_name="Sarah Auditor",
+                award_notes="Should block because PDF text claims alone do not prove reviewed TDS/lab docs.",
+            )
 
         # 2. Ingestion of Beta XLSX (INR 120.00, EXW, Non-compliant OTR 12.0)
         xlsx_bytes = make_synthetic_xlsx({
@@ -340,18 +355,26 @@ class TestMilestone12EE2EWorkflowAudit:
         assert q_beta.status == QuotationStatus.PARSED
 
         # 3. Review & Human Confirmation Gate
-        # Alpha confirmed with negotiated payment terms
+        # Alpha confirmed with negotiated payment terms and explicit buyer documentary review
         corrected_comm = q_alpha.commercial.model_copy(deep=True)
         corrected_comm.payment_terms = "Net 45 days (Negotiated)"
+        reviewed_alpha_comp = q_alpha.compliance.model_copy(deep=True)
+        reviewed_alpha_comp.has_tds_document = True
+        reviewed_alpha_comp.tds_human_reviewed = True
+        reviewed_alpha_comp.has_independent_lab_report = True
+        reviewed_alpha_comp.lab_report_human_reviewed = True
+        reviewed_alpha_comp.mandatory_requirements_met = True
         q_alpha_conf = service.confirm_and_validate_quotation(
             quotation_id=q_alpha.quotation_id,
             user_name="Sarah Auditor",
             confirmed_commercial=corrected_comm,
-            confirmed_compliance=q_alpha.compliance,
-            notes="Verified against official signed PDF.",
+            confirmed_compliance=reviewed_alpha_comp,
+            notes="Verified against official signed PDF; buyer inspected attached TDS and lab report.",
         )
         assert q_alpha_conf.status == QuotationStatus.UNDER_REVIEW
         assert q_alpha_conf.commercial.payment_terms == "Net 45 days (Negotiated)"
+        assert q_alpha_conf.compliance.evidence_status_map[EvidenceCategory.BARRIER_FILM_EXPERIENCE.value] != EvidenceStatus.VERIFIED
+        q_alpha = q_alpha_conf
 
         # Beta confirmed with non-compliant barrier noted
         beta_comp = q_beta.compliance.model_copy(deep=True)
@@ -730,17 +753,24 @@ class TestMilestone12ETechnicalComplianceAudit:
     def test_evidence_tier_classification_distinctions(self):
         extractor = QuotationDataExtractor()
 
-        # 1. Spec with authentic TDS -> VERIFIED
-        comp_verified = extractor._match_technical_compliance(
+        # 1. Quotation text claiming TDS & lab report are attached is ONLY a supplier declaration,
+        # never human-reviewed authenticity or EvidenceStatus.VERIFIED.
+        comp_declared = extractor._match_technical_compliance(
             "Structure: 12u PET / 50u PE. OTR: 1.2 cc/m2/day. ASTM D3985 test report and technical data sheet attached."
         )
-        assert comp_verified.has_tds_document is True
-        assert comp_verified.evidence_status_map[EvidenceCategory.BARRIER_FILM_EXPERIENCE.value] == EvidenceStatus.VERIFIED
+        assert comp_declared.supplier_declared_tds_available is True
+        assert comp_declared.has_tds_document is False
+        assert comp_declared.has_independent_lab_report is False
+        assert comp_declared.tds_human_reviewed is False
+        assert comp_declared.lab_report_human_reviewed is False
+        assert comp_declared.independently_verified is False
+        assert comp_declared.evidence_status_map[EvidenceCategory.BARRIER_FILM_EXPERIENCE.value] == EvidenceStatus.SELF_REPORTED
 
-        # 2. Spec with verbal claim only -> SELF_REPORTED
+        # 2. Spec with verbal claim only -> SELF_REPORTED and declaration flag False
         comp_self_reported = extractor._match_technical_compliance(
             "Structure: 12u PET / 50u PE. We claim OTR is 1.2 cc/m2/day without official laboratory test report."
         )
+        assert comp_self_reported.supplier_declared_tds_available is False
         assert comp_self_reported.has_tds_document is False
         assert comp_self_reported.evidence_status_map[EvidenceCategory.BARRIER_FILM_EXPERIENCE.value] == EvidenceStatus.SELF_REPORTED
 
