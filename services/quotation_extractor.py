@@ -906,12 +906,19 @@ class QuotationDataExtractor:
         self, pages: List[Tuple[int, str]]
     ) -> Tuple[Optional[str], Optional[str], Optional[str], float]:
         """Extract payment terms from PDF."""
-        pat = r"(?:payment\s*terms|terms\s*of\s*payment|payment)\s*[:=-]?\s*([^\n\r.]+)"
+        # Stop at the next recognizable quotation field when PDF layout extraction
+        # has flattened table rows into one line.
+        pat = (
+            r"(?:payment\s*terms|terms\s*of\s*payment|payment)\s*[:=-]?\s*"
+            r"(.*?)"
+            r"(?=\s+(?:incoterms|oxygen\s*transmission\s*rate|otr|quoted\s*unit\s*price|"
+            r"quoted\s*quantity|minimum\s*order(?:\s*quantity)?|production\s*lead\s*time)\b|$)"
+        )
         for page_num, text in pages:
             text = re.sub(r"\s+", " ", text)
             m = re.search(pat, text, re.IGNORECASE)
             if m:
-                raw = m.group(1).strip()
+                raw = m.group(1).strip(" :-=")
                 if len(raw) > 2 and any(k in raw.lower() for k in ("net", "advance", "lc", "days", "bl", "delivery")):
                     return raw, m.group(0).strip(), f"Page {page_num}", 0.90
         return None, None, None, 0.0
