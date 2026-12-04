@@ -710,12 +710,15 @@ class QuotationDataExtractor:
         ]
 
         for page_num, text in pages:
-            # PDF tables often extract labels and values on separate visual lines.
-            lines = [re.sub(r"\s+", " ", text).strip()]
+            # Keep line-level context so a total elsewhere on the page cannot
+            # suppress a valid unit price. Also inspect adjacent table rows.
+            raw_lines = [re.sub(r"\s+", " ", item).strip() for item in text.splitlines() if item.strip()]
+            lines = list(raw_lines)
+            lines.extend(raw_lines[i] + " " + raw_lines[i + 1] for i in range(len(raw_lines) - 1))
             for line in lines:
                 l_lower = line.lower()
-                # Skip total price or tooling charges
-                if "total price" in l_lower or "total amount" in l_lower or "subtotal" in l_lower:
+                # Skip only lines that describe totals, not the entire page.
+                if any(term in l_lower for term in ("total price", "total amount", "subtotal")) and not any(term in l_lower for term in ("unit price", "price per unit", "unit rate")):
                     continue
 
                 for pat in price_patterns:
@@ -811,7 +814,7 @@ class QuotationDataExtractor:
         self, pages: List[Tuple[int, str]]
     ) -> Tuple[Optional[int], Optional[str], Optional[str], float]:
         """Extract MOQ from PDF text."""
-        pat = r"(?:minimum\s*order\s*quantity|minimum\s*order|moq)\s*(?:\(\s*moq\s*\)\s*)?[:=-]?\s*([0-9]{1,3}(?:,[0-9]{3})*|[0-9]+)"
+        pat = r"(?:minimum\s*order\s*quantity\s*(?:\(\s*moq\s*\))?|minimum\s*order|moq)\s*[:=-]?\s*([0-9]{1,3}(?:,[0-9]{3})*|[0-9]+)"
         for page_num, text in pages:
             normalized = re.sub(r"\s+", " ", text)
             m = re.search(pat, normalized, re.IGNORECASE)
