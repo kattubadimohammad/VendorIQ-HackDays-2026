@@ -420,6 +420,45 @@ class SupplierEvidenceService:
         if not force_refresh and len(existing_by_supplier) == len(suppliers):
             all_complete = all(len(recs) == len(EvidenceCategory) for recs in existing_by_supplier.values())
             if all_complete:
+                # Evidence is persisted in SQLite, so a code-only correction would
+                # otherwise leave previously generated synthetic claims stale.
+                # Refresh only the barrier-film category when the supplier's own
+                # description explicitly denies that capability. Preserve all
+                # other evidence records and any unrelated reviewer assessments.
+                for supplier in suppliers:
+                    description = (supplier.description or "").lower()
+                    explicit_negative = re.search(
+                        r"\\b(?:no|not|without|does not|doesn't)\\b.{0,60}\\b"
+                        r"(?:barrier[- ]film(?:s)?|barrier capability|barrier experience)\\b"
+                        r"|\\b(?:barrier[- ]film(?:s)?|barrier capability|barrier experience)\\b"
+                        r".{0,45}\\b(?:not asserted|not reported|not claimed|not offered)\\b",
+                        description,
+                    )
+                    if not explicit_negative:
+                        continue
+                    current_records = existing_by_supplier.get(supplier.supplier_id, [])
+                    current_barrier = next(
+                        (
+                            record for record in current_records
+                            if record.category == EvidenceCategory.BARRIER_FILM_EXPERIENCE
+                        ),
+                        None,
+                    )
+                    if current_barrier is None or current_barrier.status == EvidenceStatus.MISSING:
+                        continue
+                    refreshed = next(
+                        (
+                            record for record in self.evaluate_supplier_evidence(supplier)
+                            if record.category == EvidenceCategory.BARRIER_FILM_EXPERIENCE
+                        ),
+                        None,
+                    )
+                    if refreshed is not None and refreshed.status == EvidenceStatus.MISSING:
+                        persisted = self.repository.upsert_evidence(refreshed)
+                        existing_by_supplier[supplier.supplier_id] = [
+                            persisted if record.category == EvidenceCategory.BARRIER_FILM_EXPERIENCE else record
+                            for record in current_records
+                        ]
                 return existing_by_supplier
 
         # Audit suppliers for accurate domain mismatch signals
