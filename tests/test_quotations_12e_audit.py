@@ -297,6 +297,7 @@ class TestMilestone12EE2EWorkflowAudit:
             "OTR: 0.8 cc/m2/day at 23C (ASTM D3985)",
             "WVTR: 0.4 g/m2/day at 38C (ASTM F1249)",
             "Technical Data Sheet: Attached",
+            "Minimum Order Quantity: 10,000 units",
             "Quoted Quantity: 50,000 units",
             "Unit Price: $1.45 USD",
             "Lead Time: 4 weeks",
@@ -387,6 +388,17 @@ class TestMilestone12EE2EWorkflowAudit:
                 award_notes="Attempt should be blocked because MOQ is missing.",
             )
         service.repository.update_quotation(q_alpha)
+
+        # Direct repository transitions must reject blank audit identities.
+        with pytest.raises(DataValidationError, match="valid reviewer or user identity"):
+            service.repository.transition_quotation_status(
+                quotation_id=q_alpha.quotation_id,
+                new_status=QuotationStatus.ACCEPTED,
+                changed_by="   ",
+                comments="This transition must not be recorded without an actor.",
+                action="TEST_BLANK_ACTOR",
+            )
+        assert service.repository.get_quotation(q_alpha.quotation_id).status == QuotationStatus.UNDER_REVIEW
 
         awarded = service.accept_quotation_for_award(
             quotation_id=q_alpha.quotation_id,
