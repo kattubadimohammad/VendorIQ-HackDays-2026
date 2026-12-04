@@ -2007,6 +2007,9 @@ class VendorIQRepository:
         Transition quotation lifecycle state with validation against allowed transitions,
         mandatory reviewer comments, and audit logging.
         """
+        if not changed_by or not changed_by.strip():
+            raise DataValidationError("A valid reviewer or user identity ('changed_by') is mandatory for quotation status transitions.")
+
         if not comments or not comments.strip():
             raise DataValidationError("Reviewer comments are mandatory for any quotation lifecycle transition.")
 
