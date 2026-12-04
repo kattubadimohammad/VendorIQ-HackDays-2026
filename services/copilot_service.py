@@ -511,7 +511,7 @@ class AISourcingCopilot:
                     lines.append(f"- **{supplier.company_name}: NOT ASSESSED.** No quotation-level OTR value is recorded for this supplier in the active brief.")
                     continue
                 raw_otr = quote.compliance.otr_value
-                numeric_match = re.search(r"\\d+(?:\\.\\d+)?", str(raw_otr or ""))
+                numeric_match = re.search(r"\d+(?:\.\d+)?", str(raw_otr or ""))
                 if numeric_match and threshold_match:
                     value = float(numeric_match.group(0))
                     limit = float(threshold_match.group(2))
