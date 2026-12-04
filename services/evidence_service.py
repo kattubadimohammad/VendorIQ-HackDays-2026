@@ -428,7 +428,7 @@ class SupplierEvidenceService:
                 for supplier in suppliers:
                     description = (supplier.description or "").lower()
                     explicit_negative = re.search(
-                        r"\\b(?:no|not|without|does not|doesn't)\\b.{0,60}\\b"
+                        r"\b(?:no|not|without|does not|doesn't)\\b.{0,60}\\b"
                         r"(?:barrier[- ]film(?:s)?|barrier capability|barrier experience)\\b"
                         r"|\\b(?:barrier[- ]film(?:s)?|barrier capability|barrier experience)\\b"
                         r".{0,45}\\b(?:not asserted|not reported|not claimed|not offered)\\b",
