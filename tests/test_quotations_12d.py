@@ -1013,6 +1013,38 @@ class TestProductionDatabaseIsolation12D:
         assert pre_counts == post_counts, f"Database modified! Pre: {pre_counts}, Post: {post_counts}"
 
 
+class TestPDFTableLayoutExtraction:
+    """Regression coverage for selectable PDFs whose labels/values are table rows."""
+
+    def test_extracts_commercial_and_otr_values_from_table_style_pdf(self, isolated_service):
+        lines = [
+            "SYNTHETIC SUPPLIER QUOTATION",
+            "Quoted unit price", "1.52 USD per unit",
+            "Quoted quantity", "10,000 units",
+            "Minimum order quantity (MOQ)", "5,000 units",
+            "Production lead time", "4 weeks",
+            "Payment terms", "Net 30 days",
+            "Incoterms", "FOB",
+            "Oxygen Transmission Rate (OTR): 0.8 cc/m²/day",
+            "Test method / accredited laboratory report: Not provided",
+        ]
+        draft = isolated_service.extract_quotation_draft(
+            "Table_Layout_Quotation.pdf", make_synthetic_pdf(lines)
+        )
+        assert draft.commercial.quoted_unit_price == 1.52
+        assert draft.commercial.quoted_currency == "USD"
+        assert draft.commercial.quoted_quantity == 10000
+        assert draft.commercial.min_order_quantity == 5000
+        assert draft.commercial.lead_time_weeks == 4
+        assert draft.commercial.payment_terms == "Net 30 days"
+        assert draft.commercial.incoterms.value == "FOB"
+        assert draft.compliance.otr_value is not None
+        assert draft.compliance.otr_value.startswith("0.8 ")
+        assert draft.compliance.has_tds_document is False
+        assert draft.compliance.mandatory_requirements_met is False
+        assert not draft.missing_fields
+
+
 class TestQuotationExtractionMissingValueSafeguards:
     """Regression coverage for missing values and unreadable technical claims."""
 
