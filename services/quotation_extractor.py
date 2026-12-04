@@ -1116,8 +1116,8 @@ class QuotationDataExtractor:
         negative_terms = ("not", "no", "without", "unavailable", "missing", "none")
         has_tds = any(
             any(term in line for term in document_terms)
-            and re.search(r"\\b(?:attached|provided|included|enclosed|submitted|available|yes)\\b", line)
-            and not re.search(r"\\b(?:not|no|without|unavailable|missing|none)\\b", line)
+            and re.search(r"\b(?:attached|provided|included|enclosed|submitted|available|yes)\b", line)
+            and not re.search(r"\b(?:not|no|without|unavailable|missing|none)\b", line)
             for line in text_lower.splitlines()
         )
 
