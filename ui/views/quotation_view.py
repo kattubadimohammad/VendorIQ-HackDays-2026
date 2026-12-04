@@ -524,18 +524,39 @@ def render_quotation_view(
                     conf_inco = st.selectbox("Incoterms", inco_opts, index=cur_inco_idx)
                 with rf_col3:
                     conf_pay = st.text_input("Payment Terms", value=active_quote.commercial.payment_terms or "")
+                    existing_freight = active_quote.commercial.freight_charges
+                    freight_provided = st.checkbox(
+                        "Supplier provided a separate freight amount",
+                        value=existing_freight is not None and existing_freight > 0,
+                    )
+                    freight_zero_confirmed = st.checkbox(
+                        "Supplier explicitly confirms zero separate freight",
+                        value=existing_freight == 0,
+                    )
                     conf_freight = st.number_input(
                         "Freight Charges ($ / total)",
-                        min_value=0.0,
-                        value=float(active_quote.commercial.freight_charges or 0.0),
-                        step=100.0
+                        min_value=0.01,
+                        value=float(existing_freight) if existing_freight is not None and existing_freight > 0 else 0.01,
+                        step=100.0,
+                        disabled=not freight_provided,
+                    ) if freight_provided else (0.0 if freight_zero_confirmed else None)
+
+                    existing_tax = active_quote.commercial.taxes_and_duties
+                    tax_provided = st.checkbox(
+                        "Supplier provided separate duties / taxes amount",
+                        value=existing_tax is not None and existing_tax > 0,
+                    )
+                    tax_zero_confirmed = st.checkbox(
+                        "Supplier explicitly confirms zero duties / taxes",
+                        value=existing_tax == 0,
                     )
                     conf_tax = st.number_input(
                         "Taxes / Duties ($ / total)",
-                        min_value=0.0,
-                        value=float(active_quote.commercial.taxes_and_duties or 0.0),
-                        step=100.0
-                    )
+                        min_value=0.01,
+                        value=float(existing_tax) if existing_tax is not None and existing_tax > 0 else 0.01,
+                        step=100.0,
+                        disabled=not tax_provided,
+                    ) if tax_provided else (0.0 if tax_zero_confirmed else None)
 
                 provided_fields = ["unit price", "currency", "Incoterms"]
                 if conf_qty is not None:
@@ -567,8 +588,12 @@ def render_quotation_view(
                     updated_comm.lead_time_weeks = int(conf_lead) if conf_lead is not None else None
                     updated_comm.payment_terms = conf_pay.strip() or None
                     updated_comm.incoterms = Incoterm(conf_inco)
-                    updated_comm.freight_charges = conf_freight if conf_freight > 0 else None
-                    updated_comm.taxes_and_duties = conf_tax if conf_tax > 0 else None
+                    if freight_provided and freight_zero_confirmed:
+                        raise ValueError("Freight cannot be both a positive amount and explicitly confirmed zero.")
+                    if tax_provided and tax_zero_confirmed:
+                        raise ValueError("Duties / taxes cannot be both a positive amount and explicitly confirmed zero.")
+                    updated_comm.freight_charges = conf_freight
+                    updated_comm.taxes_and_duties = conf_tax
 
                     confirmed = service.confirm_and_validate_quotation(
                         quotation_id=active_quote.quotation_id,
