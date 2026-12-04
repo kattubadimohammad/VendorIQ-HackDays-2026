@@ -34,6 +34,7 @@ from core.models import (
     ExchangeRateRecord,
     QuotationCommercialData,
     QuotationTechnicalCompliance,
+    ExtractionFieldStatus,
     SupplierQuotation,
     EvidenceStatus,
     EvidenceCategory,
