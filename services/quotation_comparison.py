@@ -630,33 +630,34 @@ class QuotationComparisonEngine:
         if compliant_rows:
             # Find best (lowest) price for relative price scoring
             best_base_price = min(r.normalized_base_unit_price for r in compliant_rows if r.normalized_base_unit_price is not None)
-            best_lead_time = min(r.lead_time_weeks for r in compliant_rows)
-            best_moq = min(r.min_order_quantity for r in compliant_rows)
+            # Compare optional dimensions only when every candidate has supplied that field.
+            compare_lead = all(r.lead_time_weeks is not None for r in compliant_rows)
+            compare_moq = all(r.min_order_quantity is not None for r in compliant_rows)
+            compare_terms = all(bool(r.payment_terms and r.payment_terms.strip()) for r in compliant_rows)
+            best_lead_time = min(r.lead_time_weeks for r in compliant_rows) if compare_lead else None
+            best_moq = min(r.min_order_quantity for r in compliant_rows) if compare_moq else None
+            active_weight = 50.0 + (20.0 if compare_lead else 0.0) + (15.0 if compare_moq else 0.0) + (15.0 if compare_terms else 0.0)
 
             for r in compliant_rows:
-                # Price component (50% of commercial score)
-                # Score = 50 * (best_price / candidate_price)
-                price_score = 50.0
-                if r.normalized_base_unit_price and r.normalized_base_unit_price > 0:
-                    price_score = 50.0 * (best_base_price / r.normalized_base_unit_price)
-
-                # Lead time component (20% of commercial score)
-                lead_score = 20.0 * (best_lead_time / max(r.lead_time_weeks, 1))
-
-                # MOQ component (15% of commercial score)
-                moq_score = 15.0 * (best_moq / max(r.min_order_quantity, 1))
-
-                # Payment terms component (15% of commercial score)
-                term_score = 10.0
-                p_lower = r.payment_terms.lower()
-                if "net 60" in p_lower or "net 45" in p_lower:
-                    term_score = 15.0
-                elif "net 30" in p_lower:
-                    term_score = 12.0
-                elif "advance" in p_lower:
-                    term_score = 5.0
-
-                r.commercial_score = round(price_score + lead_score + moq_score + term_score, 1)
+                # Price is always compared; missing optional dimensions are excluded cohort-wide.
+                price_score = 50.0 * (best_base_price / r.normalized_base_unit_price) if r.normalized_base_unit_price and r.normalized_base_unit_price > 0 else 50.0
+                components = [price_score]
+                if compare_lead:
+                    components.append(20.0 * (best_lead_time / max(r.lead_time_weeks, 1)))
+                if compare_moq:
+                    components.append(15.0 * (best_moq / max(r.min_order_quantity, 1)))
+                if compare_terms:
+                    term_score = 10.0
+                    p_lower = r.payment_terms.lower()
+                    if "net 60" in p_lower or "net 45" in p_lower:
+                        term_score = 15.0
+                    elif "net 30" in p_lower:
+                        term_score = 12.0
+                    elif "advance" in p_lower:
+                        term_score = 5.0
+                    components.append(term_score)
+                # Re-scale available dimensions; never interpret missing data as zero.
+                r.commercial_score = round(sum(components) * 100.0 / active_weight, 1)
 
                 # Overall comparison score (40% commercial, 35% technical, 25% credibility)
                 r.overall_comparison_score = round(
