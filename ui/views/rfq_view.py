@@ -355,7 +355,14 @@ def render_rfq_view(
                         with st.form(f"submit_form_{rfq.rfq_id}"):
                             sub_name = st.text_input("Your Name / Procurement Role", value="", placeholder="Enter your name or role", key=f"sub_name_{rfq.rfq_id}")
                             sub_notes = st.text_input("Submission Notes", value="", placeholder="Enter submission notes", key=f"sub_notes_{rfq.rfq_id}")
-                            if st.form_submit_button("Submit for Approval"):
+                            if st.form_submit_button(
+                                "Submit for Approval",
+                                disabled=bool(technical_failures),
+                                help=(
+                                    "Blocked: obtain and review a revised quotation before formal review."
+                                    if technical_failures else None
+                                ),
+                            ):
                                 try:
                                     service.submit_rfq_for_approval(rfq.rfq_id, sub_name, sub_notes)
                                     st.success("RFQ submitted for formal approval!")
