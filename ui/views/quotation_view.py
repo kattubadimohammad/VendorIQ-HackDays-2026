@@ -351,7 +351,7 @@ def render_quotation_view(
                         quoted_unit_price=m_price,
                         quoted_quantity=int(m_qty) if m_qty is not None else None,
                         min_order_quantity=int(m_moq) if m_moq is not None else None,
-                        lead_time_weeks=int(m_lead) if m_lead is not None else None
+                        lead_time_weeks=int(m_lead) if m_lead is not None else None,
                         payment_terms=m_pay,
                         incoterms=Incoterm(m_inco),
                         freight_charges=(m_freight if m_freight > 0 else 0.0 if m_freight_zero_confirmed else None),
@@ -386,6 +386,8 @@ def render_quotation_view(
                     )
                     st.success(f"Manual quotation `{saved.quotation_id}` recorded successfully!")
                     st.rerun()
+                except ValueError as e:
+                    st.warning(f"Please correct the quotation fields: {e}")
                 except Exception as e:
                     st.error(f"Error saving manual quotation: {e}")
 
