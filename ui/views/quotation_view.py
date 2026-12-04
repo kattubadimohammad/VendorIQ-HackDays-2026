@@ -241,9 +241,24 @@ def render_quotation_view(
                                     st.write(f"- {w}")
 
                         col_d1, col_d2, col_d3, col_d4 = st.columns(4)
-                        col_d1.metric("Quoted Price", f"{draft.commercial.quoted_unit_price:,.4f} {draft.commercial.quoted_currency}")
-                        col_d2.metric("Quoted Quantity", f"{draft.commercial.quoted_quantity:,} units")
-                        col_d3.metric("Lead Time", f"{draft.commercial.lead_time_weeks} weeks")
+                        price_display = (
+                            "Not provided"
+                            if "quoted_unit_price" in draft.missing_fields
+                            else f"{draft.commercial.quoted_unit_price:,.4f} {draft.commercial.quoted_currency}"
+                        )
+                        quantity_display = (
+                            "Not provided"
+                            if draft.commercial.quoted_quantity is None
+                            else f"{draft.commercial.quoted_quantity:,} units"
+                        )
+                        lead_time_display = (
+                            "Not provided"
+                            if draft.commercial.lead_time_weeks is None
+                            else f"{draft.commercial.lead_time_weeks} weeks"
+                        )
+                        col_d1.metric("Quoted Price", price_display)
+                        col_d2.metric("Quoted Quantity", quantity_display)
+                        col_d3.metric("Lead Time", lead_time_display)
                         col_d4.metric("Incoterms", draft.commercial.incoterms.value)
 
                         # Provenance Table
