@@ -325,12 +325,12 @@ def render_quotation_view(
                 m_price = st.number_input("Unit Price", min_value=0.0, value=0.0, step=0.01, format="%.4f", help="Enter the actual supplier-quoted price. Zero means not entered.")
                 m_curr = st.selectbox("Quoted Currency", ["USD", "INR", "EUR", "GBP"], index=0)
                 m_qty_provided = st.checkbox("Supplier provided quoted quantity", value=False)
-                m_qty = st.number_input("Quoted Quantity", min_value=1, value=1, step=1000, disabled=not m_qty_provided, help="Leave unchecked when the supplier did not provide a quoted quantity.") if m_qty_provided else None
+                m_qty = st.number_input("Quoted Quantity", min_value=1, value=1, step=1000, disabled=not m_qty_provided, help="Enter the supplier-quoted quantity when provided; leave disabled otherwise.")
             with mc_col2:
                 m_moq_provided = st.checkbox("Supplier provided MOQ", value=False)
-                m_moq = st.number_input("Minimum Order Quantity (MOQ)", min_value=1, value=1, step=1000, disabled=not m_moq_provided, help="Leave unchecked when the supplier did not provide an MOQ.") if m_moq_provided else None
+                m_moq = st.number_input("Minimum Order Quantity (MOQ)", min_value=1, value=1, step=1000, disabled=not m_moq_provided, help="Enter the supplier-quoted MOQ when provided; leave disabled otherwise.")
                 m_lead_provided = st.checkbox("Supplier provided production lead time", value=False)
-                m_lead = st.number_input("Production Lead Time (Weeks)", min_value=1, value=1, step=1, disabled=not m_lead_provided, help="Leave unchecked when the supplier did not provide lead time.") if m_lead_provided else None
+                m_lead = st.number_input("Production Lead Time (Weeks)", min_value=1, value=1, step=1, disabled=not m_lead_provided, help="Enter the supplier-quoted lead time when provided; leave disabled otherwise.")
                 m_inco = st.selectbox("Incoterms", [i.value for i in Incoterm], index=1)
             with mc_col3:
                 m_pay = st.text_input("Payment Terms", value="", placeholder="Enter supplier-quoted payment terms")
