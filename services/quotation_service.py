@@ -304,8 +304,17 @@ class QuotationService:
                 "Cannot confirm quotation: Critical commercial field 'quoted_unit_price' must be greater than 0.0. "
                 "Explicit buyer input is required."
             )
-        # Quantity, MOQ, lead time, and payment terms may be absent in the supplier submission.
-        # Preserve them as missing; the comparison and award gates disclose/block as appropriate.
+        # Quantity, MOQ, lead time, and genuinely missing payment terms may remain absent.
+        # Reject explicit parser placeholders: they are not supplier-provided commercial terms.
+        if confirmed_commercial.payment_terms and (
+            not confirmed_commercial.payment_terms.strip()
+            or "unspecified" in confirmed_commercial.payment_terms.lower()
+            or "defaulted" in confirmed_commercial.payment_terms.lower()
+        ):
+            raise DataValidationError(
+                "Cannot confirm quotation: payment_terms contains a placeholder or unspecified value. "
+                "Preserve it as missing or enter the supplier-confirmed terms."
+            )
 
 
         now = datetime.now(timezone.utc)
