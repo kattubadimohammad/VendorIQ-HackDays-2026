@@ -310,10 +310,13 @@ def render_quotation_view(
                 with mc_col1:
                     m_price = st.number_input("Unit Price", min_value=0.0, value=0.0, step=0.01, format="%.4f", help="Enter the actual supplier-quoted price. Zero means not entered.")
                     m_curr = st.selectbox("Quoted Currency", ["USD", "INR", "EUR", "GBP"], index=0)
-                    m_qty = st.number_input("Quoted Quantity", min_value=0, value=0, step=1000, help="Enter the quantity stated in the supplier quotation.")
+                    m_qty_provided = st.checkbox("Supplier provided quoted quantity", value=False)
+                    m_qty = st.number_input("Quoted Quantity", min_value=1, value=1, step=1000, disabled=not m_qty_provided, help="Leave unchecked when the supplier did not provide a quoted quantity.") if m_qty_provided else None
                 with mc_col2:
-                    m_moq = st.number_input("Minimum Order Quantity (MOQ)", min_value=0, value=0, step=1000, help="Enter the supplier-confirmed MOQ.")
-                    m_lead = st.number_input("Production Lead Time (Weeks)", min_value=0, value=0, step=1, help="Enter the supplier-confirmed lead time.")
+                    m_moq_provided = st.checkbox("Supplier provided MOQ", value=False)
+                    m_moq = st.number_input("Minimum Order Quantity (MOQ)", min_value=1, value=1, step=1000, disabled=not m_moq_provided, help="Leave unchecked when the supplier did not provide an MOQ.") if m_moq_provided else None
+                    m_lead_provided = st.checkbox("Supplier provided production lead time", value=False)
+                    m_lead = st.number_input("Production Lead Time (Weeks)", min_value=1, value=1, step=1, disabled=not m_lead_provided, help="Leave unchecked when the supplier did not provide lead time.") if m_lead_provided else None
                     m_inco = st.selectbox("Incoterms", [i.value for i in Incoterm], index=1)
                 with mc_col3:
                     m_pay = st.text_input("Payment Terms", value="", placeholder="Enter supplier-quoted payment terms")
@@ -339,16 +342,16 @@ def render_quotation_view(
 
             if submit_manual:
                 try:
-                    if m_price <= 0 or m_qty <= 0 or m_moq <= 0 or m_lead <= 0:
-                        raise ValueError("Enter a positive supplier-quoted unit price, quantity, MOQ, and lead time before submitting.")
+                    if m_price <= 0:
+                        raise ValueError("Enter a positive supplier-quoted unit price before submitting.")
                     if m_tds_claim:
                         m_notes = (m_notes + "\\nSupplier states a TDS is available; no document was attached or independently verified.").strip()
                     comm_data = QuotationCommercialData(
                         quoted_currency=m_curr,
                         quoted_unit_price=m_price,
-                        quoted_quantity=int(m_qty),
-                        min_order_quantity=int(m_moq),
-                        lead_time_weeks=int(m_lead),
+                        quoted_quantity=int(m_qty) if m_qty is not None else None,
+                        min_order_quantity=int(m_moq) if m_moq is not None else None,
+                        lead_time_weeks=int(m_lead) if m_lead is not None else None
                         payment_terms=m_pay,
                         incoterms=Incoterm(m_inco),
                         freight_charges=(m_freight if m_freight > 0 else 0.0 if m_freight_zero_confirmed else None),
