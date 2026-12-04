@@ -151,27 +151,41 @@ def render_quotation_view(
         st.subheader("Quotation Ingestion & Document Intake")
         st.caption("Upload supplier proposals in PDF or OpenXML (.xlsx) format, or enter quotes manually.")
 
-        # Resolve supplier targets under this brief
+        # Resolve supplier first, then restrict RFQ choices to that supplier.
+        # This prevents a quotation for one supplier from being attached to another
+        # supplier's RFQ when at least one RFQ already exists for the brief.
         rfqs = service.repository.list_supplier_rfqs(brief_id=active_brief.brief_id)
-        rfq_map = {f"{r.supplier.company_name} ({r.rfq_id})": r for r in rfqs}
-
-        # If no RFQ exists, fallback to supplier list
         supp_map = {s.supplier_id: s for s in suppliers}
-        supp_options = [f"{s.company_name} ({s.supplier_id})" for s in suppliers]
+        supp_options = {f"{s.company_name} ({s.supplier_id})": s.supplier_id for s in suppliers}
 
         col_target1, col_target2 = st.columns(2)
         with col_target1:
-            if rfq_map:
-                selected_rfq_key = st.selectbox("Associated Supplier RFQ", list(rfq_map.keys()))
-                target_rfq = rfq_map[selected_rfq_key]
-                eff_rfq_id = target_rfq.rfq_id
-                eff_supp_id = target_rfq.supplier_id
-                eff_company = target_rfq.supplier.company_name
+            selected_supp_key = st.selectbox(
+                "Select Target Supplier",
+                list(supp_options.keys()),
+                key=f"quotation_target_supplier_{active_brief.brief_id}",
+            )
+            eff_supp_id = supp_options[selected_supp_key]
+            eff_company = supp_map[eff_supp_id].company_name
+
+            supplier_rfqs = [r for r in rfqs if r.supplier_id == eff_supp_id]
+            if supplier_rfqs:
+                rfq_options = {
+                    f"{r.supplier.company_name} ({r.rfq_id})": r
+                    for r in supplier_rfqs
+                }
+                selected_rfq_key = st.selectbox(
+                    "Associated Supplier RFQ",
+                    list(rfq_options.keys()),
+                    key=f"quotation_rfq_{active_brief.brief_id}_{eff_supp_id}",
+                )
+                eff_rfq_id = rfq_options[selected_rfq_key].rfq_id
             else:
-                st.info("ℹ️ No prior RFQ exists for this brief. A draft RFQ is created only when you explicitly persist a quotation; simply opening this page does not create records.")
-                selected_supp_key = st.selectbox("Select Target Supplier", supp_options)
-                eff_supp_id = selected_supp_key.split("(")[-1].strip(")")
-                eff_company = supp_map[eff_supp_id].company_name
+                st.info(
+                    "ℹ️ No RFQ exists yet for this supplier and brief. "
+                    "A draft RFQ will be created only when you explicitly submit a quotation; "
+                    "opening this page does not create records."
+                )
                 eff_rfq_id = None
         with col_target2:
             buyer_user_name = st.text_input("Procurement Lead Name", value="Procurement Specialist")
