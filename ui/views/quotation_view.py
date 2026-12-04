@@ -904,8 +904,9 @@ def render_quotation_view(
                         signer_name = st.text_input("Authorizing Buyer Name", value=buyer_user_name)
                         award_notes = st.text_area(
                             "Mandatory Award Justification",
-                            value="Candidate selected based on complete technical barrier compliance, verified TDS, and best total landed cost.",
-                            help="Mandatory audit trail justification for awarding the contract."
+                            value="",
+                            placeholder="Enter a fact-based justification only after all commercial and technical award gates are satisfied.",
+                            help="Do not claim technical compliance, verified evidence, or landed-cost superiority unless independently supported. Award is blocked while mandatory gates remain open."
                         )
                         confirm_manual_po = st.checkbox(
                             "I acknowledge that automated POs are disabled and manual contract execution is required.",
@@ -936,8 +937,9 @@ def render_quotation_view(
                         rej_signer_name = st.text_input("Reviewer Name", value=buyer_user_name, key="rej_signer")
                         rej_reason = st.text_area(
                             "Mandatory Rejection Feedback",
-                            value="Proposal declined: Commercial pricing or lead time not competitive with alternative qualified candidates.",
-                            help="Reason for rejecting this supplier proposal."
+                            value="",
+                            placeholder="Enter the actual, evidence-based reason for rejection.",
+                            help="Use only a reason supported by the quotation review. Do not assume alternative qualified candidates or unverified commercial comparisons."
                         )
                         btn_reject = st.form_submit_button("❌ Formally Reject Proposal")
 
