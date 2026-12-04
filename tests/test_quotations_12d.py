@@ -722,6 +722,7 @@ class TestEndToEndQuotationWorkflowComprehensive12D:
             "OTR: 1.1 cc/m2/day at 23C (ASTM D3985)",
             "WVTR: 0.7 g/m2/day at 38C (ASTM F1249)",
             "TDS attached: Yes",
+            "Minimum Order Quantity: 10,000 units",
             "Quoted Quantity: 50,000 units",
             "Unit Price: $1.45 USD",
             "Lead Time: 4 weeks",
