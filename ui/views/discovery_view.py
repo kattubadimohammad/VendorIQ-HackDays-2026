@@ -260,7 +260,7 @@ def render_discovery_view(
                             f"🌐 [{rec.domain}](https://{rec.domain}) &nbsp;|&nbsp; "
                             f"🏢 {rec.headquarters_country} ({rec.headquarters_city or 'City Unverified in Basic Tier'}) &nbsp;|&nbsp; "
                             f"👥 Headcount: **{rec.employee_range or 'N/A'}** &nbsp;|&nbsp; "
-                            f"📋 Completeness: **{rec.evidence_completeness_pct:.0f}%** &nbsp;|&nbsp; "
+                            f"📋 Evidence Completeness: **{rec.evidence_completeness_pct:.0f}%** &nbsp;|&nbsp; "
                             f"🔬 **Verified Third-Party Proof: 0% (Directory Tier)**"
                         )
                     with col_rh2:
