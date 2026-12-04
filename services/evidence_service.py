@@ -239,7 +239,19 @@ class SupplierEvidenceService:
         # ---------------------------------------------------------------------
         # 4. Barrier film experience
         # ---------------------------------------------------------------------
-        has_barrier = any(kw in desc_text for kw in _BARRIER_FILM_KEYWORDS)
+        # Explicit negative statements must override keyword hits. In particular,
+        # "No barrier-film capability is asserted" must never become a positive claim
+        # merely because the word "barrier" appears in the sentence.
+        barrier_negation = re.search(
+            r"\\b(?:no|not|without|does not|doesn't)\\b.{0,60}\\b"
+            r"(?:barrier[- ]film(?:s)?|barrier capability|barrier experience)\\b"
+            r"|\\b(?:barrier[- ]film(?:s)?|barrier capability|barrier experience)\\b"
+            r".{0,45}\\b(?:not asserted|not reported|not claimed|not offered)\\b",
+            desc_text,
+        )
+        has_barrier = not barrier_negation and any(
+            kw in desc_text for kw in _BARRIER_FILM_KEYWORDS
+        )
         if has_barrier:
             barrier_status = EvidenceStatus.SELF_REPORTED
             barrier_claim = f"Specialty / barrier film capability indicated in company profile ({supplier.company_name})."
