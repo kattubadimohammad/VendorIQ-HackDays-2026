@@ -243,10 +243,10 @@ class SupplierEvidenceService:
         # "No barrier-film capability is asserted" must never become a positive claim
         # merely because the word "barrier" appears in the sentence.
         barrier_negation = re.search(
-            r"\\b(?:no|not|without|does not|doesn't)\\b.{0,60}\\b"
-            r"(?:barrier[- ]film(?:s)?|barrier capability|barrier experience)\\b"
-            r"|\\b(?:barrier[- ]film(?:s)?|barrier capability|barrier experience)\\b"
-            r".{0,45}\\b(?:not asserted|not reported|not claimed|not offered)\\b",
+            r"\b(?:no|not|without|does not|doesn't)\b.{0,60}\b"
+            r"(?:barrier[- ]film(?:s)?|barrier capability|barrier experience)\b"
+            r"|\b(?:barrier[- ]film(?:s)?|barrier capability|barrier experience)\b"
+            r".{0,45}\b(?:not asserted|not reported|not claimed|not offered)\b",
             desc_text,
         )
         has_barrier = not barrier_negation and any(
