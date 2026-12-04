@@ -297,6 +297,7 @@ class TestMilestone12EE2EWorkflowAudit:
             "OTR: 0.8 cc/m2/day at 23C (ASTM D3985)",
             "WVTR: 0.4 g/m2/day at 38C (ASTM F1249)",
             "Technical Data Sheet: Attached",
+            "Independent accredited laboratory OTR/WVTR test report: Attached",
             "Minimum Order Quantity: 10,000 units",
             "Quoted Quantity: 50,000 units",
             "Unit Price: $1.45 USD",
@@ -312,6 +313,8 @@ class TestMilestone12EE2EWorkflowAudit:
         )
         assert q_alpha.status == QuotationStatus.PARSED
         assert q_alpha.version == 1
+        assert q_alpha.compliance.has_tds_document is True
+        assert q_alpha.compliance.has_independent_lab_report is True
 
         # 2. Ingestion of Beta XLSX (INR 120.00, EXW, Non-compliant OTR 12.0)
         xlsx_bytes = make_synthetic_xlsx({
