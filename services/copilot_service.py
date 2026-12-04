@@ -547,7 +547,8 @@ class AISourcingCopilot:
                 "Supplier-declared OTR values are not independent proof of compliance. A value within the limit is only a preliminary claim-level screen. "
                 "Review an authentic TDS and applicable laboratory report (for example, ASTM D3985 where appropriate), confirm test conditions and product structure, "
                 "and complete buyer/facility verification before award. A rejected quotation remains ineligible unless a new reviewed quotation revision is submitted."
-            )            return "\n".join(lines)
+            )
+            return "\n".join(lines)
 
         # Handle explicit multi-supplier comparisons before broad topic keywords.
         comparison_intent = any(term in q_lower for term in ("compare", "comparison", "strongest sourcing fit", "which supplier"))
