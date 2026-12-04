@@ -320,40 +320,39 @@ def render_quotation_view(
             st.markdown("#### Direct Manual Proposal Entry")
             st.caption("Use when supplier submitted pricing via email, phone, or informal communication.")
 
-            with st.form("manual_quote_form"):
-                mc_col1, mc_col2, mc_col3 = st.columns(3)
-                with mc_col1:
-                    m_price = st.number_input("Unit Price", min_value=0.0, value=0.0, step=0.01, format="%.4f", help="Enter the actual supplier-quoted price. Zero means not entered.")
-                    m_curr = st.selectbox("Quoted Currency", ["USD", "INR", "EUR", "GBP"], index=0)
-                    m_qty_provided = st.checkbox("Supplier provided quoted quantity", value=False)
-                    m_qty = st.number_input("Quoted Quantity", min_value=1, value=1, step=1000, disabled=not m_qty_provided, help="Leave unchecked when the supplier did not provide a quoted quantity.") if m_qty_provided else None
-                with mc_col2:
-                    m_moq_provided = st.checkbox("Supplier provided MOQ", value=False)
-                    m_moq = st.number_input("Minimum Order Quantity (MOQ)", min_value=1, value=1, step=1000, disabled=not m_moq_provided, help="Leave unchecked when the supplier did not provide an MOQ.") if m_moq_provided else None
-                    m_lead_provided = st.checkbox("Supplier provided production lead time", value=False)
-                    m_lead = st.number_input("Production Lead Time (Weeks)", min_value=1, value=1, step=1, disabled=not m_lead_provided, help="Leave unchecked when the supplier did not provide lead time.") if m_lead_provided else None
-                    m_inco = st.selectbox("Incoterms", [i.value for i in Incoterm], index=1)
-                with mc_col3:
-                    m_pay = st.text_input("Payment Terms", value="", placeholder="Enter supplier-quoted payment terms")
-                    m_freight = st.number_input("Freight Charges (if separate)", min_value=0.0, value=0.0, step=100.0, help="Enter a positive amount when quoted. Use the confirmation checkbox below only when the supplier explicitly confirms zero separate freight.")
-                    m_freight_zero_confirmed = st.checkbox("Supplier explicitly confirms zero separate freight", value=False)
-                    m_taxes = st.number_input("Duties / Taxes (if separate)", min_value=0.0, value=0.0, step=100.0, help="Enter a positive amount when quoted. Use the confirmation checkbox below only when the supplier explicitly confirms zero duties/taxes.")
-                    m_taxes_zero_confirmed = st.checkbox("Supplier explicitly confirms zero duties / taxes", value=False)
+            mc_col1, mc_col2, mc_col3 = st.columns(3)
+            with mc_col1:
+                m_price = st.number_input("Unit Price", min_value=0.0, value=0.0, step=0.01, format="%.4f", help="Enter the actual supplier-quoted price. Zero means not entered.")
+                m_curr = st.selectbox("Quoted Currency", ["USD", "INR", "EUR", "GBP"], index=0)
+                m_qty_provided = st.checkbox("Supplier provided quoted quantity", value=False)
+                m_qty = st.number_input("Quoted Quantity", min_value=1, value=1, step=1000, disabled=not m_qty_provided, help="Leave unchecked when the supplier did not provide a quoted quantity.") if m_qty_provided else None
+            with mc_col2:
+                m_moq_provided = st.checkbox("Supplier provided MOQ", value=False)
+                m_moq = st.number_input("Minimum Order Quantity (MOQ)", min_value=1, value=1, step=1000, disabled=not m_moq_provided, help="Leave unchecked when the supplier did not provide an MOQ.") if m_moq_provided else None
+                m_lead_provided = st.checkbox("Supplier provided production lead time", value=False)
+                m_lead = st.number_input("Production Lead Time (Weeks)", min_value=1, value=1, step=1, disabled=not m_lead_provided, help="Leave unchecked when the supplier did not provide lead time.") if m_lead_provided else None
+                m_inco = st.selectbox("Incoterms", [i.value for i in Incoterm], index=1)
+            with mc_col3:
+                m_pay = st.text_input("Payment Terms", value="", placeholder="Enter supplier-quoted payment terms")
+                m_freight = st.number_input("Freight Charges (if separate)", min_value=0.0, value=0.0, step=100.0, help="Enter a positive amount when quoted. Use the confirmation checkbox below only when the supplier explicitly confirms zero separate freight.")
+                m_freight_zero_confirmed = st.checkbox("Supplier explicitly confirms zero separate freight", value=False)
+                m_taxes = st.number_input("Duties / Taxes (if separate)", min_value=0.0, value=0.0, step=100.0, help="Enter a positive amount when quoted. Use the confirmation checkbox below only when the supplier explicitly confirms zero duties/taxes.")
+                m_taxes_zero_confirmed = st.checkbox("Supplier explicitly confirms zero duties / taxes", value=False)
 
-                st.markdown("##### Technical Specifications")
-                mt_col1, mt_col2 = st.columns(2)
-                with mt_col1:
-                    m_struct = st.text_input("Structure Description", value="", placeholder="Enter the supplier-quoted material structure")
-                    m_thick = st.number_input("Thickness (microns)", min_value=0.0, value=0.0, step=1.0)
-                    m_otr = st.text_input("OTR Claim", value="", placeholder="Enter supplier claim and test method, if provided")
-                with mt_col2:
-                    m_wvtr = st.text_input("WVTR Claim", value="", placeholder="Enter supplier claim and test method, if provided")
-                    m_standards = st.multiselect("Test Standards Cited", ["ASTM D3985", "ASTM F1249", "ISO 15105"], default=[])
-                    m_tds_claim = st.checkbox("Supplier states a TDS is available (document not attached or verified)", value=False)
+            st.markdown("##### Technical Specifications")
+            mt_col1, mt_col2 = st.columns(2)
+            with mt_col1:
+                m_struct = st.text_input("Structure Description", value="", placeholder="Enter the supplier-quoted material structure")
+                m_thick = st.number_input("Thickness (microns)", min_value=0.0, value=0.0, step=1.0)
+                m_otr = st.text_input("OTR Claim", value="", placeholder="Enter supplier claim and test method, if provided")
+            with mt_col2:
+                m_wvtr = st.text_input("WVTR Claim", value="", placeholder="Enter supplier claim and test method, if provided")
+                m_standards = st.multiselect("Test Standards Cited", ["ASTM D3985", "ASTM F1249", "ISO 15105"], default=[])
+                m_tds_claim = st.checkbox("Supplier states a TDS is available (document not attached or verified)", value=False)
 
-                m_notes = st.text_area("Reviewer Notes", value="", placeholder="Record the source and any buyer review notes.")
+            m_notes = st.text_area("Reviewer Notes", value="", placeholder="Record the source and any buyer review notes.")
 
-                submit_manual = st.form_submit_button("Submit Manual Quotation", type="primary")
+            submit_manual = st.button("Submit Manual Quotation", type="primary")
 
             if submit_manual:
                 try:
