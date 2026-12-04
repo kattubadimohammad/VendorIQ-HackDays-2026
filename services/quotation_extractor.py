@@ -110,6 +110,27 @@ class PDFQuotationParser:
     @staticmethod
     def extract_text_by_pages(pdf_bytes: bytes) -> List[Tuple[int, str]]:
         """
+        Prefer pypdf's layout-aware extraction for standard selectable PDFs.
+        Fall back to the legacy stream reader for minimal/synthetic PDFs that
+        omit xref tables, preserving compatibility with older supplier documents.
+        """
+        try:
+            from pypdf import PdfReader
+            reader = PdfReader(io.BytesIO(pdf_bytes), strict=False)
+            pages_text: List[Tuple[int, str]] = []
+            for page_num, page in enumerate(reader.pages, start=1):
+                page_text = page.extract_text(extraction_mode="layout") or page.extract_text() or ""
+                pages_text.append((page_num, page_text))
+            if any(text.strip() for _, text in pages_text):
+                return pages_text
+        except Exception:
+            # Some valid-in-practice legacy and synthetic PDFs lack a usable xref.
+            pass
+        return PDFQuotationParser._extract_text_legacy(pdf_bytes)
+
+    @staticmethod
+    def _extract_text_legacy(pdf_bytes: bytes) -> List[Tuple[int, str]]:
+        """
         Extract readable text streams from PDF bytes, returning [(page_num, text), ...].
         Handles both FlateDecode (Deflate compressed) and uncompressed PDF streams.
         Accurately associates text streams with PDF page objects where present.
@@ -689,11 +710,15 @@ class QuotationDataExtractor:
         ]
 
         for page_num, text in pages:
-            lines = text.splitlines()
+            # Keep line-level context so a total elsewhere on the page cannot
+            # suppress a valid unit price. Also inspect adjacent table rows.
+            raw_lines = [re.sub(r"\s+", " ", item).strip() for item in text.splitlines() if item.strip()]
+            lines = list(raw_lines)
+            lines.extend(raw_lines[i] + " " + raw_lines[i + 1] for i in range(len(raw_lines) - 1))
             for line in lines:
                 l_lower = line.lower()
-                # Skip total price or tooling charges
-                if "total price" in l_lower or "total amount" in l_lower or "subtotal" in l_lower:
+                # Skip only lines that describe totals, not the entire page.
+                if any(term in l_lower for term in ("total price", "total amount", "subtotal")) and not any(term in l_lower for term in ("unit price", "price per unit", "unit rate")):
                     continue
 
                 for pat in price_patterns:
@@ -750,7 +775,8 @@ class QuotationDataExtractor:
         """Extract quoted quantity from PDF text."""
         pat = r"(?:quoted\s*quantity|order\s*quantity|order\s*volume|target\s*quantity|quantity|volume|qty)\s*[:=-]?\s*([0-9]{1,3}(?:,[0-9]{3})*|[0-9]+)"
         for page_num, text in pages:
-            m = re.search(pat, text, re.IGNORECASE)
+            normalized = re.sub(r"\s+", " ", text)
+            m = re.search(pat, normalized, re.IGNORECASE)
             if m:
                 raw_num = m.group(1).replace(",", "")
                 try:
@@ -788,9 +814,10 @@ class QuotationDataExtractor:
         self, pages: List[Tuple[int, str]]
     ) -> Tuple[Optional[int], Optional[str], Optional[str], float]:
         """Extract MOQ from PDF text."""
-        pat = r"(?:minimum\s*order\s*quantity|minimum\s*order|moq)\s*[:=-]?\s*([0-9]{1,3}(?:,[0-9]{3})*|[0-9]+)"
+        pat = r"(?:minimum\s*order\s*quantity\s*(?:[\[(]\s*moq\s*[\])])?|minimum\s*order|moq)\s*[:=-]?\s*([0-9]{1,3}(?:,[0-9]{3})*|[0-9]+)"
         for page_num, text in pages:
-            m = re.search(pat, text, re.IGNORECASE)
+            normalized = re.sub(r"\s+", " ", text)
+            m = re.search(pat, normalized, re.IGNORECASE)
             if m:
                 raw_num = m.group(1).replace(",", "")
                 try:
@@ -829,10 +856,11 @@ class QuotationDataExtractor:
     ) -> Tuple[Optional[int], Optional[str], Optional[str], float]:
         """Extract lead time in weeks from PDF."""
         # "Lead Time: 4 weeks" or "Delivery: 3-4 weeks" or "Lead Time: 28 days"
-        weeks_pat = r"(?:lead\s*time|production\s*time|delivery\s*time|delivery)\s*[:=-]?\s*([0-9]+)(?:\s*-\s*[0-9]+)?\s*weeks?"
-        days_pat = r"(?:lead\s*time|production\s*time|delivery\s*time|delivery)\s*[:=-]?\s*([0-9]+)(?:\s*-\s*([0-9]+))?\s*days?"
+        weeks_pat = r"(?:production\s*lead\s*time|lead\s*time|production\s*time|delivery\s*time|delivery)\s*[:=-]?\s*([0-9]+)(?:\s*-\s*[0-9]+)?\s*weeks?"
+        days_pat = r"(?:production\s*lead\s*time|lead\s*time|production\s*time|delivery\s*time|delivery)\s*[:=-]?\s*([0-9]+)(?:\s*-\s*([0-9]+))?\s*days?"
 
         for page_num, text in pages:
+            text = re.sub(r"\s+", " ", text)
             m_wk = re.search(weeks_pat, text, re.IGNORECASE)
             if m_wk:
                 return int(m_wk.group(1)), m_wk.group(0).strip(), f"Page {page_num}", 0.95
@@ -878,11 +906,19 @@ class QuotationDataExtractor:
         self, pages: List[Tuple[int, str]]
     ) -> Tuple[Optional[str], Optional[str], Optional[str], float]:
         """Extract payment terms from PDF."""
-        pat = r"(?:payment\s*terms|terms\s*of\s*payment|payment)\s*[:=-]?\s*([^\n\r.]+)"
+        # Stop at the next recognizable quotation field when PDF layout extraction
+        # has flattened table rows into one line.
+        pat = (
+            r"(?:payment\s*terms|terms\s*of\s*payment|payment)\s*[:=-]?\s*"
+            r"(.*?)"
+            r"(?=\s+(?:incoterms|oxygen\s*transmission\s*rate|otr|quoted\s*unit\s*price|"
+            r"quoted\s*quantity|minimum\s*order(?:\s*quantity)?|production\s*lead\s*time)\b|$)"
+        )
         for page_num, text in pages:
+            text = re.sub(r"\s+", " ", text)
             m = re.search(pat, text, re.IGNORECASE)
             if m:
-                raw = m.group(1).strip()
+                raw = m.group(1).strip(" :-=")
                 if len(raw) > 2 and any(k in raw.lower() for k in ("net", "advance", "lc", "days", "bl", "delivery")):
                     return raw, m.group(0).strip(), f"Page {page_num}", 0.90
         return None, None, None, 0.0
@@ -1041,7 +1077,8 @@ class QuotationDataExtractor:
         # Do not accept OCR noise, labels, or arbitrary text as a technical result.
         otr = None
         m_otr = re.search(
-            r"(?:otr|oxygen\s*transmission\s*rate)\s*"
+            r"(?:oxygen\s*transmission\s*rate|otr)\s*"
+            r"(?:[\[(]\s*otr\s*[\])]\s*)?"
             r"(?:(?:[:=]|is)\s*)?[<>≤≥]?\s*"
             r"([0-9]+(?:\.[0-9]+)?)\s*(cc\s*/\s*m[2²]\s*/\s*(?:day|24h))",
             text,
@@ -1072,8 +1109,17 @@ class QuotationDataExtractor:
             if cert.lower() in text_lower:
                 certs.append(cert)
 
-        # TDS attachment
-        has_tds = ("technical data sheet" in text_lower or "tds attached" in text_lower or "test certificate" in text_lower or "laboratory report" in text_lower)
+        # TDS / laboratory evidence must be explicitly stated as present.
+        # A report mention such as "Not provided" is not proof of attachment.
+        document_terms = ("technical data sheet", "tds", "test certificate", "laboratory report")
+        positive_terms = ("attached", "provided", "included", "enclosed", "submitted", "available", "yes")
+        negative_terms = ("not", "no", "without", "unavailable", "missing", "none")
+        has_tds = any(
+            any(term in line for term in document_terms)
+            and re.search(r"\b(?:attached|provided|included|enclosed|submitted|available|yes)\b", line)
+            and not re.search(r"\b(?:not|no|without|unavailable|missing|none)\b", line)
+            for line in text_lower.splitlines()
+        )
 
         # Mandatory requirements check (barrier requirement)
         has_barrier = otr is not None
