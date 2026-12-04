@@ -222,6 +222,7 @@ class TestQuotationIngestionWorkflow:
             "OTR: 1.1 cc/m2/day at 23C (ASTM D3985)",
             "WVTR: 0.7 g/m2/day at 38C (ASTM F1249)",
             "TDS attached: Yes",
+            "Independent accredited laboratory OTR/WVTR test report attached: Yes",
             "Minimum Order Quantity: 10,000 units",
             "Quoted Quantity: 50,000 units",
             "Unit Price: $1.42 USD",
@@ -272,6 +273,7 @@ class TestQuotationIngestionWorkflow:
             thickness_microns=75.0,
             otr_value="1.0 cc/m2/day",
             has_tds_document=True,
+            has_independent_lab_report=True,
             mandatory_requirements_met=True,
         )
 
@@ -380,6 +382,7 @@ class TestQuotationComparisonAndRecommendationUI:
                 otr_value="1.1 cc/m2/day (ASTM D3985)",
                 wvtr_value="0.7 g/m2/day (ASTM F1249)",
                 has_tds_document=True,
+            has_independent_lab_report=True,
                 mandatory_requirements_met=True,
             ),
             user_name="Buyer Grace",
@@ -408,6 +411,7 @@ class TestQuotationComparisonAndRecommendationUI:
                 otr_value="1.4 cc/m2/day",
                 wvtr_value="0.8 g/m2/day",
                 has_tds_document=True,
+            has_independent_lab_report=True,
                 mandatory_requirements_met=True,
             ),
             user_name="Buyer Grace",
@@ -462,6 +466,7 @@ class TestHumanApprovalAndAwardGate:
                 otr_value="1.1 cc/m2/day",
                 wvtr_value="0.7 g/m2/day",
                 has_tds_document=True,
+            has_independent_lab_report=True,
                 mandatory_requirements_met=True,
             ),
             user_name="Buyer Alice",
@@ -722,6 +727,7 @@ class TestEndToEndQuotationWorkflowComprehensive12D:
             "OTR: 1.1 cc/m2/day at 23C (ASTM D3985)",
             "WVTR: 0.7 g/m2/day at 38C (ASTM F1249)",
             "TDS attached: Yes",
+            "Independent accredited laboratory OTR/WVTR test report attached: Yes",
             "Minimum Order Quantity: 10,000 units",
             "Quoted Quantity: 50,000 units",
             "Unit Price: $1.45 USD",
@@ -819,6 +825,7 @@ class TestEndToEndQuotationWorkflowComprehensive12D:
             test_standards_cited=["ASTM D3985", "ASTM F1249"],
             certifications_offered=["ISO 9001"],
             has_tds_document=True,
+            has_independent_lab_report=True,
             mandatory_requirements_met=True,
         )
         gamma_quote = service.ingest_manual_quotation(
@@ -944,6 +951,7 @@ class TestEndToEndQuotationWorkflowComprehensive12D:
             "OTR: 1.1 cc/m2/day at 23C (ASTM D3985)",
             "WVTR: 0.7 g/m2/day at 38C (ASTM F1249)",
             "TDS attached: Yes",
+            "Independent accredited laboratory OTR/WVTR test report attached: Yes",
             "Quoted Quantity: 50,000 units",
             "Unit Price: $1.40 USD",
             "Lead Time: 4 weeks",
