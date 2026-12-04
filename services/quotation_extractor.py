@@ -1121,6 +1121,15 @@ class QuotationDataExtractor:
             for line in text_lower.splitlines()
         )
 
+        has_independent_lab_report = any(
+            re.search(r"independent|accredited|third[- ]party", line)
+            and re.search(r"laboratory|lab", line)
+            and re.search(r"report|test report|test certificate", line)
+            and re.search(r"attached|provided|included|enclosed|submitted", line)
+            and not re.search(r"not|no|without|unavailable|missing|none", line)
+            for line in text_lower.splitlines()
+        )
+
         # Mandatory requirements check (barrier requirement)
         has_barrier = otr is not None
         disqualifications = []
@@ -1159,7 +1168,8 @@ class QuotationDataExtractor:
             certifications_offered=certs,
             evidence_status_map=evidence_map,
             has_tds_document=has_tds,
-            mandatory_requirements_met=(otr is not None and has_tds),
+            has_independent_lab_report=has_independent_lab_report,
+            mandatory_requirements_met=(otr is not None and has_tds and has_independent_lab_report),
             disqualification_reasons=disqualifications,
             compliance_notes="Automated technical spec extraction.",
         )
