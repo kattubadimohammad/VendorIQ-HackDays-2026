@@ -346,9 +346,10 @@ class QuotationService:
         if confirmed_compliance:
             quotation.compliance = confirmed_compliance
 
-        for field_name, prov in quotation.commercial.provenance_map.items():
+        for field_name, prov in list(quotation.commercial.provenance_map.items()):
             field_value = getattr(confirmed_commercial, field_name, None)
             if field_value is None or (isinstance(field_value, str) and not field_value.strip()):
+                quotation.commercial.provenance_map.pop(field_name, None)
                 continue
             prov.status = ExtractionFieldStatus.CONFIRMED
             prov.confirmed_by = user_name
