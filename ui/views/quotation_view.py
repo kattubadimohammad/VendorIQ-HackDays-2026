@@ -904,13 +904,33 @@ def render_quotation_view(
                         "🚫 Award blocked by mandatory technical requirements: "
                         + "; ".join(award_failures)
                     )
-                if award_eligible and barrier_brief and not award_candidate.compliance.has_tds_document:
-                    st.error(
-                        "🚫 Award blocked: attach and review an authentic Technical Data Sheet (TDS) for the barrier-performance claims."
-                    )
-                elif award_eligible and barrier_brief and not award_candidate.compliance.has_independent_lab_report:
-                    st.error(
-                        "🚫 Award blocked: attach and human-review an independent laboratory report covering the required OTR/WVTR metrics, test method, and test conditions."
+                if barrier_brief:
+                    st.markdown("##### Documentary Evidence Gate")
+                    tds_recorded = bool(award_candidate.compliance.has_tds_document)
+                    lab_recorded = bool(award_candidate.compliance.has_independent_lab_report)
+                    evidence_rows = [
+                        {
+                            "Required evidence": "Authentic Technical Data Sheet (TDS)",
+                            "Recorded status": "Recorded as attached/reviewed" if tds_recorded else "Missing",
+                        },
+                        {
+                            "Required evidence": "Independent OTR/WVTR laboratory report with test method and conditions",
+                            "Recorded status": "Recorded as attached/reviewed" if lab_recorded else "Missing",
+                        },
+                    ]
+                    st.dataframe(pd.DataFrame(evidence_rows), hide_index=True, width="stretch")
+                    if not tds_recorded:
+                        st.error(
+                            "🚫 Award blocked: an authentic Technical Data Sheet (TDS) must be attached and reviewed for the barrier-performance claims."
+                        )
+                    if not lab_recorded:
+                        st.error(
+                            "🚫 Award blocked: an independent laboratory report covering the required OTR/WVTR metrics, test method, and test conditions must be attached and human-reviewed."
+                        )
+                    st.info(
+                        "Evidence status reflects the quotation record and reviewer assessment only. "
+                        "Extracted supplier wording or a statement that a report is attached does not prove document authenticity, "
+                        "laboratory accreditation, test validity, or independent verification. Inspect the actual documents and verify their issuer and test details before changing an evidence status."
                     )
                 if "unverified" in award_technical_notes.lower() or not award_candidate.compliance.has_tds_document or (barrier_brief and not award_candidate.compliance.has_independent_lab_report):
                     st.warning(
