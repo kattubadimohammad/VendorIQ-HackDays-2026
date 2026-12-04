@@ -34,6 +34,7 @@ from core.models import (
     ExchangeRateRecord,
     QuotationCommercialData,
     QuotationTechnicalCompliance,
+    ExtractionFieldStatus,
     SupplierQuotation,
     EvidenceStatus,
     EvidenceCategory,
@@ -283,7 +284,17 @@ class TestQuotationIngestionWorkflow:
         assert saved.quotation_id.startswith("QUOTE-")
         assert saved.status == QuotationStatus.UNDER_REVIEW
         assert saved.file_type == "MANUAL"
-        assert saved.commercial.critical_fields_confirmed is True
+        # Manual entry captures buyer-entered values but does not itself complete
+        # the separate human confirmation gate.
+        assert saved.commercial.critical_fields_confirmed is False
+        for field_name in (
+            "quoted_unit_price", "quoted_quantity", "min_order_quantity",
+            "lead_time_weeks", "payment_terms", "incoterms",
+        ):
+            provenance = saved.commercial.provenance_map[field_name]
+            assert provenance.status == ExtractionFieldStatus.PENDING_CONFIRMATION
+            assert provenance.confirmed_by is None
+            assert provenance.confidence is None
 
 
 # =============================================================================
@@ -1000,3 +1011,46 @@ class TestProductionDatabaseIsolation12D:
         conn_post.close()
 
         assert pre_counts == post_counts, f"Database modified! Pre: {pre_counts}, Post: {post_counts}"
+
+
+class TestQuotationExtractionMissingValueSafeguards:
+    """Regression coverage for missing values and unreadable technical claims."""
+
+    def test_pdf_does_not_invent_missing_commercial_values_or_accept_garbled_otr(self, isolated_service):
+        lines = [
+            "SUPPLIER QUOTATION",
+            "Unit Price: Not stated",
+            "OTR: H$4Rbn",
+            "Structure: Multi-layer barrier film",
+            "Delivery Terms: FOB",
+        ]
+        draft = isolated_service.extract_quotation_draft(
+            "Incomplete_Quotation.pdf", make_synthetic_pdf(lines)
+        )
+
+        assert "quoted_unit_price" in draft.missing_fields
+        assert "quoted_quantity" in draft.missing_fields
+        assert "min_order_quantity" in draft.missing_fields
+        assert "lead_time_weeks" in draft.missing_fields
+        assert "payment_terms" in draft.missing_fields
+        assert draft.commercial.quoted_quantity is None
+        assert draft.commercial.min_order_quantity is None
+        assert draft.commercial.lead_time_weeks is None
+        assert draft.commercial.payment_terms is None
+        assert draft.compliance.otr_value is None
+        assert draft.compliance.mandatory_requirements_met is False
+
+    def test_numeric_otr_without_tds_is_not_marked_as_meeting_mandatory_gate(self, isolated_service):
+        lines = [
+            "SUPPLIER QUOTATION",
+            "Unit Price: USD 1.25",
+            "OTR: 0.8 cc/m2/day",
+            "Delivery Terms: FOB",
+        ]
+        draft = isolated_service.extract_quotation_draft(
+            "No_TDS_Quotation.pdf", make_synthetic_pdf(lines)
+        )
+
+        assert draft.compliance.otr_value == "0.8 cc/m2/day"
+        assert draft.compliance.has_tds_document is False
+        assert draft.compliance.mandatory_requirements_met is False

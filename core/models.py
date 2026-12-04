@@ -1017,10 +1017,10 @@ class QuotationCommercialData(BaseModel):
     """
     quoted_currency: str = Field(default="USD", min_length=3, max_length=3, description="Currency quoted by supplier")
     quoted_unit_price: float = Field(..., ge=0.0, description="Base unit price in quoted currency")
-    quoted_quantity: int = Field(..., ge=1, description="Quantity quoted by supplier")
-    min_order_quantity: int = Field(..., ge=1, description="Minimum Order Quantity (MOQ)")
-    lead_time_weeks: int = Field(..., ge=1, description="Production and delivery lead time in weeks")
-    payment_terms: str = Field(..., min_length=2, description="Payment terms specified by supplier")
+    quoted_quantity: Optional[int] = Field(default=None, ge=1, description="Quantity quoted by supplier; None when not provided")
+    min_order_quantity: Optional[int] = Field(default=None, ge=1, description="Minimum Order Quantity (MOQ); None when not provided")
+    lead_time_weeks: Optional[int] = Field(default=None, ge=1, description="Production and delivery lead time in weeks; None when not provided")
+    payment_terms: Optional[str] = Field(default=None, min_length=2, description="Payment terms specified by supplier; None when not provided")
     incoterms: Incoterm = Field(default=Incoterm.FOB, description="Incoterms commercial delivery rule")
     delivery_destination: Optional[str] = Field(default=None, description="Agreed delivery location")
     freight_charges: Optional[float] = Field(default=None, ge=0.0, description="Explicit shipping/freight charges if specified")
@@ -1069,15 +1069,17 @@ class QuotationCommercialData(BaseModel):
         self.target_currency = target_currency
         self.fx_rate_applied = fx_record
 
-        # Determine if cost components are complete
-        # Complete if DDP (everything bundled), or both freight and tax are either bundled or explicitly quantified
+        # Quantity is required to allocate separately quoted charges per unit.
+        quantity_known = self.quoted_quantity is not None and self.quoted_quantity > 0
         freight_known = self.is_freight_included or (self.incoterms == Incoterm.DDP) or (self.freight_charges is not None)
         tax_known = self.is_tax_included or (self.incoterms == Incoterm.DDP) or (self.taxes_and_duties is not None)
 
-        if not (freight_known and tax_known):
+        if not (quantity_known and freight_known and tax_known):
             self.are_cost_inputs_complete = False
             self.estimated_landed_unit_cost_target_curr = None
             missing = []
+            if not quantity_known:
+                missing.append("Quoted quantity (required to allocate per-unit charges)")
             if not freight_known:
                 missing.append(f"Freight charges (required for {self.incoterms.value})")
             if not tax_known:
@@ -1265,10 +1267,10 @@ class QuotationComparisonRow(BaseModel):
     # Commercial parameters
     quoted_currency: str = Field(..., min_length=3, max_length=3)
     quoted_unit_price: float = Field(..., ge=0.0)
-    quoted_quantity: int = Field(..., ge=1)
-    min_order_quantity: int = Field(..., ge=1)
-    lead_time_weeks: int = Field(..., ge=1)
-    payment_terms: str = Field(...)
+    quoted_quantity: Optional[int] = Field(default=None, ge=1)
+    min_order_quantity: Optional[int] = Field(default=None, ge=1)
+    lead_time_weeks: Optional[int] = Field(default=None, ge=1)
+    payment_terms: Optional[str] = Field(default=None)
     incoterms: Incoterm = Field(...)
     is_freight_included: bool = Field(default=False)
     is_tax_included: bool = Field(default=False)

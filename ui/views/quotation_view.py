@@ -241,9 +241,24 @@ def render_quotation_view(
                                     st.write(f"- {w}")
 
                         col_d1, col_d2, col_d3, col_d4 = st.columns(4)
-                        col_d1.metric("Quoted Price", f"{draft.commercial.quoted_unit_price:,.4f} {draft.commercial.quoted_currency}")
-                        col_d2.metric("Quoted Quantity", f"{draft.commercial.quoted_quantity:,} units")
-                        col_d3.metric("Lead Time", f"{draft.commercial.lead_time_weeks} weeks")
+                        price_display = (
+                            "Not provided"
+                            if "quoted_unit_price" in draft.missing_fields
+                            else f"{draft.commercial.quoted_unit_price:,.4f} {draft.commercial.quoted_currency}"
+                        )
+                        quantity_display = (
+                            "Not provided"
+                            if draft.commercial.quoted_quantity is None
+                            else f"{draft.commercial.quoted_quantity:,} units"
+                        )
+                        lead_time_display = (
+                            "Not provided"
+                            if draft.commercial.lead_time_weeks is None
+                            else f"{draft.commercial.lead_time_weeks} weeks"
+                        )
+                        col_d1.metric("Quoted Price", price_display)
+                        col_d2.metric("Quoted Quantity", quantity_display)
+                        col_d3.metric("Lead Time", lead_time_display)
                         col_d4.metric("Incoterms", draft.commercial.incoterms.value)
 
                         # Provenance Table
@@ -310,15 +325,20 @@ def render_quotation_view(
                 with mc_col1:
                     m_price = st.number_input("Unit Price", min_value=0.0, value=0.0, step=0.01, format="%.4f", help="Enter the actual supplier-quoted price. Zero means not entered.")
                     m_curr = st.selectbox("Quoted Currency", ["USD", "INR", "EUR", "GBP"], index=0)
-                    m_qty = st.number_input("Quoted Quantity", min_value=0, value=0, step=1000, help="Enter the quantity stated in the supplier quotation.")
+                    m_qty_provided = st.checkbox("Supplier provided quoted quantity", value=False)
+                    m_qty = st.number_input("Quoted Quantity", min_value=1, value=1, step=1000, disabled=not m_qty_provided, help="Leave unchecked when the supplier did not provide a quoted quantity.") if m_qty_provided else None
                 with mc_col2:
-                    m_moq = st.number_input("Minimum Order Quantity (MOQ)", min_value=0, value=0, step=1000, help="Enter the supplier-confirmed MOQ.")
-                    m_lead = st.number_input("Production Lead Time (Weeks)", min_value=0, value=0, step=1, help="Enter the supplier-confirmed lead time.")
+                    m_moq_provided = st.checkbox("Supplier provided MOQ", value=False)
+                    m_moq = st.number_input("Minimum Order Quantity (MOQ)", min_value=1, value=1, step=1000, disabled=not m_moq_provided, help="Leave unchecked when the supplier did not provide an MOQ.") if m_moq_provided else None
+                    m_lead_provided = st.checkbox("Supplier provided production lead time", value=False)
+                    m_lead = st.number_input("Production Lead Time (Weeks)", min_value=1, value=1, step=1, disabled=not m_lead_provided, help="Leave unchecked when the supplier did not provide lead time.") if m_lead_provided else None
                     m_inco = st.selectbox("Incoterms", [i.value for i in Incoterm], index=1)
                 with mc_col3:
                     m_pay = st.text_input("Payment Terms", value="", placeholder="Enter supplier-quoted payment terms")
-                    m_freight = st.number_input("Freight Charges (if separate)", min_value=0.0, value=0.0, step=100.0, help="Leave at 0 when not provided; it will be stored as missing, not confirmed zero.")
-                    m_taxes = st.number_input("Duties / Taxes (if separate)", min_value=0.0, value=0.0, step=100.0, help="Leave at 0 when not provided; it will be stored as missing, not confirmed zero.")
+                    m_freight = st.number_input("Freight Charges (if separate)", min_value=0.0, value=0.0, step=100.0, help="Enter a positive amount when quoted. Use the confirmation checkbox below only when the supplier explicitly confirms zero separate freight.")
+                    m_freight_zero_confirmed = st.checkbox("Supplier explicitly confirms zero separate freight", value=False)
+                    m_taxes = st.number_input("Duties / Taxes (if separate)", min_value=0.0, value=0.0, step=100.0, help="Enter a positive amount when quoted. Use the confirmation checkbox below only when the supplier explicitly confirms zero duties/taxes.")
+                    m_taxes_zero_confirmed = st.checkbox("Supplier explicitly confirms zero duties / taxes", value=False)
 
                 st.markdown("##### Technical Specifications")
                 mt_col1, mt_col2 = st.columns(2)
@@ -337,20 +357,20 @@ def render_quotation_view(
 
             if submit_manual:
                 try:
-                    if m_price <= 0 or m_qty <= 0 or m_moq <= 0 or m_lead <= 0:
-                        raise ValueError("Enter a positive supplier-quoted unit price, quantity, MOQ, and lead time before submitting.")
+                    if m_price <= 0:
+                        raise ValueError("Enter a positive supplier-quoted unit price before submitting.")
                     if m_tds_claim:
                         m_notes = (m_notes + "\\nSupplier states a TDS is available; no document was attached or independently verified.").strip()
                     comm_data = QuotationCommercialData(
                         quoted_currency=m_curr,
                         quoted_unit_price=m_price,
-                        quoted_quantity=int(m_qty),
-                        min_order_quantity=int(m_moq),
-                        lead_time_weeks=int(m_lead),
-                        payment_terms=m_pay,
+                        quoted_quantity=int(m_qty) if m_qty is not None else None,
+                        min_order_quantity=int(m_moq) if m_moq is not None else None,
+                        lead_time_weeks=int(m_lead) if m_lead is not None else None,
+                        payment_terms=m_pay.strip() or None,
                         incoterms=Incoterm(m_inco),
-                        freight_charges=m_freight if m_freight > 0 else None,
-                        taxes_and_duties=m_taxes if m_taxes > 0 else None,
+                        freight_charges=(m_freight if m_freight > 0 else 0.0 if m_freight_zero_confirmed else None),
+                        taxes_and_duties=(m_taxes if m_taxes > 0 else 0.0 if m_taxes_zero_confirmed else None),
                         is_freight_included=(m_inco in ("CIF", "DDP")),
                         is_tax_included=(m_inco == "DDP"),
                     )
@@ -381,6 +401,8 @@ def render_quotation_view(
                     )
                     st.success(f"Manual quotation `{saved.quotation_id}` recorded successfully!")
                     st.rerun()
+                except ValueError as e:
+                    st.warning(f"Please correct the quotation fields: {e}")
                 except Exception as e:
                     st.error(f"Error saving manual quotation: {e}")
 
@@ -427,15 +449,42 @@ def render_quotation_view(
             st.markdown("##### 📍 Extraction Provenance Lineage")
             if active_quote.commercial.provenance_map:
                 prov_df_rows = []
-                for f_name, p in active_quote.commercial.provenance_map.items():
+                tracked_fields = (
+                    "quoted_unit_price", "quoted_quantity", "min_order_quantity",
+                    "lead_time_weeks", "payment_terms", "incoterms",
+                )
+                for f_name in tracked_fields:
+                    p = active_quote.commercial.provenance_map.get(f_name)
+                    field_value = getattr(active_quote.commercial, f_name, None)
+                    is_missing = field_value is None or (isinstance(field_value, str) and not field_value.strip())
+                    is_manual_pending = (
+                        not is_missing
+                        and active_quote.status == QuotationStatus.UNDER_REVIEW
+                        and p is not None
+                        and p.extraction_method == ExtractionMethod.MANUAL_ENTRY
+                    )
                     prov_df_rows.append({
                         "Field": f_name,
-                        "Source Reference": p.page_or_cell_reference or "N/A",
-                        "Raw Extracted Text": p.raw_value or "N/A",
-                        "Method": p.extraction_method.value,
-                        "Confidence": f"{p.confidence * 100:.0f}%" if p.confidence else "N/A",
-                        "Status": p.status.value,
-                        "Confirmed By": p.confirmed_by or "Pending Buyer Review",
+                        "Source Reference": (p.page_or_cell_reference or "N/A") if p else "N/A",
+                        "Raw Extracted Text": "Not provided" if is_missing else (
+                            p.raw_value if p and p.raw_value else str(field_value)
+                        ),
+                        "Method": p.extraction_method.value if p else "MANUAL_ENTRY",
+                        "Confidence": (
+                            f"{p.confidence * 100:.0f}%"
+                            if p and p.confidence is not None and not is_missing and not is_manual_pending
+                            else "N/A"
+                        ),
+                        "Status": "MISSING" if is_missing else (
+                            "PENDING_CONFIRMATION" if is_manual_pending else (
+                                p.status.value if p else "PENDING_CONFIRMATION"
+                            )
+                        ),
+                        "Confirmed By": "—" if is_missing else (
+                            "Pending Buyer Review" if is_manual_pending or p is None else (
+                                p.confirmed_by or "Pending Buyer Review"
+                            )
+                        ),
                     })
                 st.dataframe(pd.DataFrame(prov_df_rows), width="stretch")
             else:
@@ -460,46 +509,86 @@ def render_quotation_view(
                         ["USD", "INR", "EUR", "GBP"],
                         index=["USD", "INR", "EUR", "GBP"].index(active_quote.commercial.quoted_currency) if active_quote.commercial.quoted_currency in ["USD", "INR", "EUR", "GBP"] else 0
                     )
+                    conf_qty_provided = st.checkbox("Confirm quoted quantity is provided", value=active_quote.commercial.quoted_quantity is not None)
                     conf_qty = st.number_input(
                         "Quoted Quantity",
                         min_value=1,
-                        value=int(active_quote.commercial.quoted_quantity),
-                        step=1000
-                    )
+                        value=int(active_quote.commercial.quoted_quantity or 1),
+                        step=1000,
+                        disabled=not conf_qty_provided,
+                    ) if conf_qty_provided else None
                 with rf_col2:
+                    conf_moq_provided = st.checkbox("Confirm MOQ is provided", value=active_quote.commercial.min_order_quantity is not None)
                     conf_moq = st.number_input(
                         "Minimum Order Quantity (MOQ)",
                         min_value=1,
-                        value=int(active_quote.commercial.min_order_quantity),
-                        step=1000
-                    )
+                        value=int(active_quote.commercial.min_order_quantity or 1),
+                        step=1000,
+                        disabled=not conf_moq_provided,
+                    ) if conf_moq_provided else None
+                    conf_lead_provided = st.checkbox("Confirm lead time is provided", value=active_quote.commercial.lead_time_weeks is not None)
                     conf_lead = st.number_input(
                         "Lead Time (Weeks)",
                         min_value=1,
-                        value=int(active_quote.commercial.lead_time_weeks),
-                        step=1
-                    )
+                        value=int(active_quote.commercial.lead_time_weeks or 1),
+                        step=1,
+                        disabled=not conf_lead_provided,
+                    ) if conf_lead_provided else None
                     inco_opts = [i.value for i in Incoterm]
                     cur_inco_idx = inco_opts.index(active_quote.commercial.incoterms.value) if active_quote.commercial.incoterms.value in inco_opts else 0
                     conf_inco = st.selectbox("Incoterms", inco_opts, index=cur_inco_idx)
                 with rf_col3:
-                    conf_pay = st.text_input("Payment Terms", value=active_quote.commercial.payment_terms)
+                    conf_pay = st.text_input("Payment Terms", value=active_quote.commercial.payment_terms or "")
+                    existing_freight = active_quote.commercial.freight_charges
+                    freight_provided = st.checkbox(
+                        "Supplier provided a separate freight amount",
+                        value=existing_freight is not None and existing_freight > 0,
+                    )
+                    freight_zero_confirmed = st.checkbox(
+                        "Supplier explicitly confirms zero separate freight",
+                        value=existing_freight == 0,
+                    )
                     conf_freight = st.number_input(
                         "Freight Charges ($ / total)",
-                        min_value=0.0,
-                        value=float(active_quote.commercial.freight_charges or 0.0),
-                        step=100.0
+                        min_value=0.01,
+                        value=float(existing_freight) if existing_freight is not None and existing_freight > 0 else 0.01,
+                        step=100.0,
+                        disabled=not freight_provided,
+                    ) if freight_provided else (0.0 if freight_zero_confirmed else None)
+
+                    existing_tax = active_quote.commercial.taxes_and_duties
+                    tax_provided = st.checkbox(
+                        "Supplier provided separate duties / taxes amount",
+                        value=existing_tax is not None and existing_tax > 0,
+                    )
+                    tax_zero_confirmed = st.checkbox(
+                        "Supplier explicitly confirms zero duties / taxes",
+                        value=existing_tax == 0,
                     )
                     conf_tax = st.number_input(
                         "Taxes / Duties ($ / total)",
-                        min_value=0.0,
-                        value=float(active_quote.commercial.taxes_and_duties or 0.0),
-                        step=100.0
-                    )
+                        min_value=0.01,
+                        value=float(existing_tax) if existing_tax is not None and existing_tax > 0 else 0.01,
+                        step=100.0,
+                        disabled=not tax_provided,
+                    ) if tax_provided else (0.0 if tax_zero_confirmed else None)
 
+                provided_fields = ["unit price", "currency", "Incoterms"]
+                if conf_qty is not None:
+                    provided_fields.append("quoted quantity")
+                if conf_moq is not None:
+                    provided_fields.append("MOQ")
+                if conf_lead is not None:
+                    provided_fields.append("lead time")
+                if conf_pay.strip():
+                    provided_fields.append("payment terms")
                 conf_notes = st.text_area(
                     "Reviewer Sign-off Notes",
-                    value="Buyer verified extracted unit price, currency, lead time, and payment terms against supplier submission."
+                    value=(
+                        "Review only: " + ", ".join(provided_fields)
+                        + " entered for this quotation. Missing fields remain unconfirmed; "
+                        "no supplier document or technical evidence was independently verified."
+                    )
                 )
 
                 submit_confirm = st.form_submit_button("✅ Confirm Critical Fields & Validate Proposal", type="primary")
@@ -509,13 +598,17 @@ def render_quotation_view(
                     updated_comm = active_quote.commercial.model_copy(deep=True)
                     updated_comm.quoted_unit_price = conf_price
                     updated_comm.quoted_currency = conf_curr
-                    updated_comm.quoted_quantity = int(conf_qty)
-                    updated_comm.min_order_quantity = int(conf_moq)
-                    updated_comm.lead_time_weeks = int(conf_lead)
-                    updated_comm.payment_terms = conf_pay
+                    updated_comm.quoted_quantity = int(conf_qty) if conf_qty is not None else None
+                    updated_comm.min_order_quantity = int(conf_moq) if conf_moq is not None else None
+                    updated_comm.lead_time_weeks = int(conf_lead) if conf_lead is not None else None
+                    updated_comm.payment_terms = conf_pay.strip() or None
                     updated_comm.incoterms = Incoterm(conf_inco)
-                    updated_comm.freight_charges = conf_freight if conf_freight > 0 else None
-                    updated_comm.taxes_and_duties = conf_tax if conf_tax > 0 else None
+                    if freight_provided and freight_zero_confirmed:
+                        raise ValueError("Freight cannot be both a positive amount and explicitly confirmed zero.")
+                    if tax_provided and tax_zero_confirmed:
+                        raise ValueError("Duties / taxes cannot be both a positive amount and explicitly confirmed zero.")
+                    updated_comm.freight_charges = conf_freight
+                    updated_comm.taxes_and_duties = conf_tax
 
                     confirmed = service.confirm_and_validate_quotation(
                         quotation_id=active_quote.quotation_id,
@@ -641,8 +734,8 @@ def render_quotation_view(
                     "Quoted Base Price": f"{r.quoted_unit_price:.4f} {r.quoted_currency}",
                     f"Normalized Base ({matrix.target_currency})": f"{r.normalized_base_unit_price:.4f}" if r.normalized_base_unit_price else "Unavailable FX",
                     f"Estimated Landed Cost ({matrix.target_currency})": landed_display,
-                    "Lead Time": f"{r.lead_time_weeks} wks",
-                    "MOQ": f"{r.min_order_quantity:,}",
+                    "Lead Time": f"{r.lead_time_weeks} wks" if r.lead_time_weeks is not None else "Not provided",
+                    "MOQ": f"{r.min_order_quantity:,}" if r.min_order_quantity is not None else "Not provided",
                     "Incoterms": r.incoterms.value,
                     "Technical Status": tech_display,
                     "Evidence Tier": tier_label,
@@ -728,7 +821,7 @@ def render_quotation_view(
                         </span>
                         <h4 style="margin: 6px 0 2px 0; color: #1E3A8A;">{s_rec.company_name}</h4>
                         <p style="margin: 0 0 8px 0; font-size: 13px; color: #1D4ED8;">
-                            Quoted: <b>{s_rec.quoted_unit_price:.4f} {s_rec.quoted_currency}</b> ({s_rec.normalized_base_unit_price:.4f} {matrix.target_currency}) | Lead Time: <b>{s_rec.lead_time_weeks} weeks</b> | Score: <b>{s_rec.overall_comparison_score:.1f}/100</b>
+                            Quoted: <b>{s_rec.quoted_unit_price:.4f} {s_rec.quoted_currency}</b> ({s_rec.normalized_base_unit_price:.4f} {matrix.target_currency}) | Lead Time: <b>{str(s_rec.lead_time_weeks) + " weeks" if s_rec.lead_time_weeks is not None else "Not provided"}</b> | Score: <b>{s_rec.overall_comparison_score:.1f}/100</b>
                         </p>
                         <p style="margin: 0; font-size: 13px; color: #1E40AF;">
                             <b>Rationale</b>: {s_rec.recommendation_notes}
@@ -778,7 +871,15 @@ def render_quotation_view(
                     for token in ("barrier", "evoh", "alu foil", "high barrier")
                 )
                 award_evidence_ready = not barrier_brief or award_candidate.compliance.has_tds_document
-                award_ready = award_eligible and award_evidence_ready
+                commercial_inputs_ready = all((
+                    award_candidate.commercial.quoted_quantity is not None,
+                    award_candidate.commercial.min_order_quantity is not None,
+                    award_candidate.commercial.lead_time_weeks is not None,
+                    bool(award_candidate.commercial.payment_terms and award_candidate.commercial.payment_terms.strip()),
+                ))
+                award_ready = award_eligible and award_evidence_ready and commercial_inputs_ready
+                if not commercial_inputs_ready:
+                    st.error("🚫 Award blocked: quoted quantity, MOQ, production lead time, and payment terms must be confirmed before award review.")
                 if not award_eligible:
                     st.error(
                         "🚫 Award blocked by mandatory technical requirements: "
@@ -818,8 +919,9 @@ def render_quotation_view(
                         signer_name = st.text_input("Authorizing Buyer Name", value=buyer_user_name)
                         award_notes = st.text_area(
                             "Mandatory Award Justification",
-                            value="Candidate selected based on complete technical barrier compliance, verified TDS, and best total landed cost.",
-                            help="Mandatory audit trail justification for awarding the contract."
+                            value="",
+                            placeholder="Enter a fact-based justification only after all commercial and technical award gates are satisfied.",
+                            help="Do not claim technical compliance, verified evidence, or landed-cost superiority unless independently supported. Award is blocked while mandatory gates remain open."
                         )
                         confirm_manual_po = st.checkbox(
                             "I acknowledge that automated POs are disabled and manual contract execution is required.",
@@ -850,8 +952,9 @@ def render_quotation_view(
                         rej_signer_name = st.text_input("Reviewer Name", value=buyer_user_name, key="rej_signer")
                         rej_reason = st.text_area(
                             "Mandatory Rejection Feedback",
-                            value="Proposal declined: Commercial pricing or lead time not competitive with alternative qualified candidates.",
-                            help="Reason for rejecting this supplier proposal."
+                            value="",
+                            placeholder="Enter the actual, evidence-based reason for rejection.",
+                            help="Use only a reason supported by the quotation review. Do not assume alternative qualified candidates or unverified commercial comparisons."
                         )
                         btn_reject = st.form_submit_button("❌ Formally Reject Proposal")
 
