@@ -462,19 +462,16 @@ class QuotationDataExtractor:
         compliance = self._match_technical_compliance(all_text)
 
         # Construct commercial data model
-        effective_price = price if price is not None else 0.0
-        effective_qty = qty if qty is not None else 10000
-        effective_moq = moq if moq is not None else (qty or 5000)
-        effective_lead = lead_time if lead_time is not None else 4
-        effective_pay = pay_terms or "Net 30 days upon inspection (Defaulted/Unspecified)"
-
+        # Keep absent supplier values absent. The model requires a numeric price,
+        # so 0.0 is an internal sentinel only; missing_fields and provenance keep
+        # it from being treated as a supplier quote or confirmed commercial value.
         commercial = QuotationCommercialData(
             quoted_currency=curr or "USD",
-            quoted_unit_price=effective_price,
-            quoted_quantity=effective_qty,
-            min_order_quantity=effective_moq,
-            lead_time_weeks=effective_lead,
-            payment_terms=effective_pay,
+            quoted_unit_price=price if price is not None else 0.0,
+            quoted_quantity=qty,
+            min_order_quantity=moq,
+            lead_time_weeks=lead_time,
+            payment_terms=pay_terms,
             incoterms=inco,
             freight_charges=freight,
             taxes_and_duties=tax,
@@ -495,6 +492,8 @@ class QuotationDataExtractor:
             missing_fields.append("quoted_unit_price")
         if qty is None:
             missing_fields.append("quoted_quantity")
+        if moq is None:
+            missing_fields.append("min_order_quantity")
         if lead_time is None:
             missing_fields.append("lead_time_weeks")
         if not pay_terms:
@@ -625,19 +624,14 @@ class QuotationDataExtractor:
         all_excel_text = " ".join(val for _, _, val in flat_cells)
         compliance = self._match_technical_compliance(all_excel_text)
 
-        effective_price = price if price is not None else 0.0
-        effective_qty = qty if qty is not None else 10000
-        effective_moq = moq if moq is not None else (qty or 5000)
-        effective_lead = lead_time if lead_time is not None else 4
-        effective_pay = pay_terms or "Net 30 days upon inspection (Defaulted/Unspecified)"
-
+        # Preserve absent values rather than manufacturing supplier commitments.
         commercial = QuotationCommercialData(
             quoted_currency=curr or "USD",
-            quoted_unit_price=effective_price,
-            quoted_quantity=effective_qty,
-            min_order_quantity=effective_moq,
-            lead_time_weeks=effective_lead,
-            payment_terms=effective_pay,
+            quoted_unit_price=price if price is not None else 0.0,
+            quoted_quantity=qty,
+            min_order_quantity=moq,
+            lead_time_weeks=lead_time,
+            payment_terms=pay_terms,
             incoterms=inco,
             freight_charges=freight,
             taxes_and_duties=tax,
@@ -654,6 +648,8 @@ class QuotationDataExtractor:
             missing_fields.append("quoted_unit_price")
         if qty is None:
             missing_fields.append("quoted_quantity")
+        if moq is None:
+            missing_fields.append("min_order_quantity")
         if lead_time is None:
             missing_fields.append("lead_time_weeks")
         if not pay_terms:
@@ -1041,15 +1037,17 @@ class QuotationDataExtractor:
                 except ValueError:
                     pass
 
-        # OTR
+        # OTR must contain a parseable numeric result and an explicit unit.
+        # Do not accept OCR noise, labels, or arbitrary text as a technical result.
         otr = None
-        m_otr = re.search(r"(?:otr|oxygen\s*transmission\s*rate)\s*[:=-]?\s*([^\n\r,;]+)", text, re.I)
+        m_otr = re.search(
+            r"(?:otr|oxygen\s*transmission\s*rate)\s*[:=-]?\s*"
+            r"([0-9]+(?:\.[0-9]+)?)\s*(cc\s*/\s*m[2²]\s*/\s*(?:day|24h))",
+            text,
+            re.I,
+        )
         if m_otr:
-            otr = m_otr.group(1).strip()
-        elif "cc/m" in text_lower:
-            m_cc = re.search(r"([0-9]+(?:\.[0-9]+)?\s*cc\/m[2²]\/(?:day|24h))", text, re.I)
-            if m_cc:
-                otr = m_cc.group(1)
+            otr = f"{m_otr.group(1)} {m_otr.group(2)}"
 
         # WVTR
         wvtr = None
@@ -1077,10 +1075,16 @@ class QuotationDataExtractor:
         has_tds = ("technical data sheet" in text_lower or "tds attached" in text_lower or "test certificate" in text_lower or "laboratory report" in text_lower)
 
         # Mandatory requirements check (barrier requirement)
-        has_barrier = (otr is not None) or ("barrier" in text_lower) or any("astm" in s.lower() for s in standards)
+        has_barrier = otr is not None
         disqualifications = []
         if not has_barrier:
-            disqualifications.append("Quotation does not confirm required barrier film properties.")
+            disqualifications.append(
+                "Mandatory OTR result is missing or unreadable; a numeric value with an explicit cc/m²/day unit is required."
+            )
+        if not has_tds:
+            disqualifications.append(
+                "Authentic technical data sheet or laboratory evidence is not attached; technical claims remain unverified."
+            )
 
         # Grounding against Phase 9 evidence categories
         evidence_map: Dict[str, EvidenceStatus] = {}
@@ -1108,7 +1112,7 @@ class QuotationDataExtractor:
             certifications_offered=certs,
             evidence_status_map=evidence_map,
             has_tds_document=has_tds,
-            mandatory_requirements_met=len(disqualifications) == 0,
+            mandatory_requirements_met=(otr is not None and has_tds),
             disqualification_reasons=disqualifications,
             compliance_notes="Automated technical spec extraction.",
         )
