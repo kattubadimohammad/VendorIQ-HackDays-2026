@@ -435,14 +435,16 @@ def render_quotation_view(
             if active_quote.commercial.provenance_map:
                 prov_df_rows = []
                 for f_name, p in active_quote.commercial.provenance_map.items():
+                    field_value = getattr(active_quote.commercial, f_name, None)
+                    is_missing = field_value is None or (isinstance(field_value, str) and not field_value.strip())
                     prov_df_rows.append({
                         "Field": f_name,
                         "Source Reference": p.page_or_cell_reference or "N/A",
-                        "Raw Extracted Text": p.raw_value or "N/A",
+                        "Raw Extracted Text": "Not provided" if is_missing else (p.raw_value or "N/A"),
                         "Method": p.extraction_method.value,
-                        "Confidence": f"{p.confidence * 100:.0f}%" if p.confidence else "N/A",
-                        "Status": p.status.value,
-                        "Confirmed By": p.confirmed_by or "Pending Buyer Review",
+                        "Confidence": f"{p.confidence * 100:.0f}%" if p.confidence is not None and not is_missing else "N/A",
+                        "Status": "MISSING" if is_missing else p.status.value,
+                        "Confirmed By": "—" if is_missing else (p.confirmed_by or "Pending Buyer Review"),
                     })
                 st.dataframe(pd.DataFrame(prov_df_rows), width="stretch")
             else:
