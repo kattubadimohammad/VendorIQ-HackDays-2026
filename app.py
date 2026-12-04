@@ -9,25 +9,36 @@ import streamlit as st
 import os
 import sys
 import importlib
+from pathlib import Path
+
+from streamlit.errors import StreamlitSecretNotFoundError
 
 
-def _configure_cloud_demo_from_secrets() -> None:
-    """Enable an isolated synthetic demo only when explicitly opted in via Cloud secrets."""
+def _configure_cloud_demo_from_secrets() -> bool:
+    """Enable an isolated synthetic demo only when explicitly opted in via Cloud secrets.
+
+    Only a genuinely absent local secrets file is treated as opt-out. Other secret
+    loading errors must fail visibly rather than silently falling back to the default DB.
+    """
     try:
         enabled = str(st.secrets.get("VENDORIQ_CLOUD_DEMO_MODE", "false")).strip().lower()
-    except Exception:
+    except StreamlitSecretNotFoundError:
         enabled = "false"
 
     if enabled in {"1", "true", "yes"}:
-        # Cloud demo mode must never inherit online credentials or a production DB path.
+        # Resolve from the repository root so every module receives the same DB path.
+        demo_db = Path(__file__).resolve().parent / "data" / "vendoriq_cloud_demo.sqlite"
         os.environ["APP_MODE"] = "OFFLINE"
-        os.environ["VENDORIQ_DB_PATH"] = "data/vendoriq_cloud_demo.sqlite"
+        os.environ["VENDORIQ_DB_PATH"] = str(demo_db)
         os.environ["VENDORIQ_CLOUD_DEMO_MODE"] = "true"
+        return True
+    return False
+
+
+CLOUD_DEMO_MODE = _configure_cloud_demo_from_secrets()
 
 
 # Apply deployment settings before importing modules that construct Settings.
-_configure_cloud_demo_from_secrets()
-
 # Ensure project root is in sys.path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -87,10 +98,16 @@ def main():
         initial_sidebar_state="expanded",
     )
 
-    if os.environ.get("VENDORIQ_CLOUD_DEMO_MODE") == "true":
+    if CLOUD_DEMO_MODE:
         from cloud_demo import ensure_cloud_demo_database
 
-        seed_status = ensure_cloud_demo_database(settings.effective_database_path)
+        expected_db = (Path(__file__).resolve().parent / "data" / "vendoriq_cloud_demo.sqlite").resolve()
+        configured_db = Path(settings.effective_database_path).expanduser().resolve()
+        if configured_db != expected_db:
+            raise RuntimeError(
+                "Cloud demo safety check failed: configured database is not the isolated synthetic database."
+            )
+        seed_status = ensure_cloud_demo_database(str(expected_db))
         if seed_status == "created":
             st.info("Synthetic cloud demo data initialized. All supplier profiles are fictional.")
 
@@ -102,6 +119,10 @@ def main():
     # 2. Ensure default packaging brief exists
     briefs = service.get_all_briefs()
     if not briefs:
+        if CLOUD_DEMO_MODE:
+            raise RuntimeError(
+                "Synthetic cloud demo database is empty after bootstrap; refusing to create a default brief."
+            )
         from core.models import SourcingBrief, SourcingCriteria, ScoringWeights
         default_brief = SourcingBrief(
             brief_id="BRIEF-PACKAGING-IN-01",
@@ -165,6 +186,8 @@ def main():
         st.write(f"- **Dashboard Session Credits**: `0 Credits`")
         active_db_path = getattr(service.repository, "db_path", None) or settings.effective_database_path
         active_db_name = os.path.basename(str(active_db_path)) if active_db_path and active_db_path != ":memory:" else ":memory:"
+        if CLOUD_DEMO_MODE and Path(active_db_path).expanduser().resolve() != expected_db:
+            raise RuntimeError("Cloud demo repository opened an unexpected database path; stopping safely.")
         is_prod = active_db_name.lower() == "vendoriq.sqlite"
         db_badge = "🛡️ (Production)" if is_prod else "🧪 (Isolated)"
         st.write(f"- **Database**: `{active_db_name}` {db_badge}")
