@@ -11,6 +11,7 @@ for supplier profiles. Strictly enforces Truth in Evidence guardrails:
 
 from datetime import datetime, timezone
 import logging
+import re
 from typing import List, Dict, Any, Optional
 
 from core.models import (
