@@ -55,7 +55,7 @@ def render_executive_view(
     with col4:
         st.metric("Data Quality Alerts", warning_count, "Domain Review Flags")
     with col5:
-        st.metric("Crustdata Search Usage", "0.6 Credits", "Single Live Search ($0.00 USD)")
+        st.metric("Crustdata API Usage", "Not used", "Offline synthetic demo")
 
     st.markdown("---")
 
@@ -134,7 +134,7 @@ def render_executive_view(
         st.write(f"- **Missing Descriptions**: {audit_report.missing_fields_counts.get('description', 0)}")
         st.write(f"- **Missing Headcount Ranges**: {audit_report.missing_fields_counts.get('employee_range', 0)}")
         st.write(f"- **Missing City Data**: {audit_report.missing_fields_counts.get('headquarters_city', 0)} (Discovery tier limit)")
-        st.write(f"- **Crustdata Search Usage**: `0.6 API Credits` ($0.00 USD direct cost)")
+        st.write(f"- **Crustdata API**: `Not used in this offline demo`")
         st.write(f"- **Dashboard Execution**: `0 Credits` (Local SQLite read mode)")
 
     # 3. Data Quality Alerts Section
