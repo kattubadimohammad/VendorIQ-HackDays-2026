@@ -654,8 +654,8 @@ def render_quotation_view(
                     "Quoted Base Price": f"{r.quoted_unit_price:.4f} {r.quoted_currency}",
                     f"Normalized Base ({matrix.target_currency})": f"{r.normalized_base_unit_price:.4f}" if r.normalized_base_unit_price else "Unavailable FX",
                     f"Estimated Landed Cost ({matrix.target_currency})": landed_display,
-                    "Lead Time": f"{r.lead_time_weeks} wks",
-                    "MOQ": f"{r.min_order_quantity:,}",
+                    "Lead Time": f"{r.lead_time_weeks} wks" if r.lead_time_weeks is not None else "Not provided",
+                    "MOQ": f"{r.min_order_quantity:,}" if r.min_order_quantity is not None else "Not provided",
                     "Incoterms": r.incoterms.value,
                     "Technical Status": tech_display,
                     "Evidence Tier": tier_label,
@@ -741,7 +741,7 @@ def render_quotation_view(
                         </span>
                         <h4 style="margin: 6px 0 2px 0; color: #1E3A8A;">{s_rec.company_name}</h4>
                         <p style="margin: 0 0 8px 0; font-size: 13px; color: #1D4ED8;">
-                            Quoted: <b>{s_rec.quoted_unit_price:.4f} {s_rec.quoted_currency}</b> ({s_rec.normalized_base_unit_price:.4f} {matrix.target_currency}) | Lead Time: <b>{s_rec.lead_time_weeks} weeks</b> | Score: <b>{s_rec.overall_comparison_score:.1f}/100</b>
+                            Quoted: <b>{s_rec.quoted_unit_price:.4f} {s_rec.quoted_currency}</b> ({s_rec.normalized_base_unit_price:.4f} {matrix.target_currency}) | Lead Time: <b>{f"{s_rec.lead_time_weeks} weeks" if s_rec.lead_time_weeks is not None else "Not provided"}</b> | Score: <b>{s_rec.overall_comparison_score:.1f}/100</b>
                         </p>
                         <p style="margin: 0; font-size: 13px; color: #1E40AF;">
                             <b>Rationale</b>: {s_rec.recommendation_notes}
