@@ -795,10 +795,11 @@ def render_quotation_view(
                     award_candidate.commercial.quoted_quantity is not None,
                     award_candidate.commercial.min_order_quantity is not None,
                     award_candidate.commercial.lead_time_weeks is not None,
+                    bool(award_candidate.commercial.payment_terms and award_candidate.commercial.payment_terms.strip()),
                 ))
                 award_ready = award_eligible and award_evidence_ready and commercial_inputs_ready
                 if not commercial_inputs_ready:
-                    st.error("🚫 Award blocked: quoted quantity, MOQ, and production lead time must be confirmed before award review.")
+                    st.error("🚫 Award blocked: quoted quantity, MOQ, production lead time, and payment terms must be confirmed before award review.")
                 if not award_eligible:
                     st.error(
                         "🚫 Award blocked by mandatory technical requirements: "
