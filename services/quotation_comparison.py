@@ -717,6 +717,21 @@ class QuotationComparisonEngine:
                     f"Technical evidence must be independently authenticated before award."
                 )
 
+            missing_fields = []
+            if primary_rec.quoted_quantity is None:
+                missing_fields.append("quoted quantity")
+            if primary_rec.min_order_quantity is None:
+                missing_fields.append("MOQ")
+            if primary_rec.lead_time_weeks is None:
+                missing_fields.append("production lead time")
+            if not primary_rec.payment_terms:
+                missing_fields.append("payment terms")
+            if missing_fields:
+                primary_rec.recommendation_notes += (
+                    " Commercial inputs not provided: " + ", ".join(missing_fields)
+                    + ". These fields were excluded from cohort scoring and must be confirmed before award."
+                )
+
             if len(compliant_rows) > 1:
                 secondary_rec = compliant_rows[1]
                 secondary_rec.recommendation_type = ComparisonRecommendationType.RECOMMENDED_SECONDARY
