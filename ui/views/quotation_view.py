@@ -510,9 +510,22 @@ def render_quotation_view(
                         step=100.0
                     )
 
+                provided_fields = ["unit price", "currency", "Incoterms"]
+                if conf_qty is not None:
+                    provided_fields.append("quoted quantity")
+                if conf_moq is not None:
+                    provided_fields.append("MOQ")
+                if conf_lead is not None:
+                    provided_fields.append("lead time")
+                if conf_pay.strip():
+                    provided_fields.append("payment terms")
                 conf_notes = st.text_area(
                     "Reviewer Sign-off Notes",
-                    value="Buyer verified extracted unit price, currency, lead time, and payment terms against supplier submission."
+                    value=(
+                        "Review only: " + ", ".join(provided_fields)
+                        + " entered for this quotation. Missing fields remain unconfirmed; "
+                        "no supplier document or technical evidence was independently verified."
+                    )
                 )
 
                 submit_confirm = st.form_submit_button("✅ Confirm Critical Fields & Validate Proposal", type="primary")
