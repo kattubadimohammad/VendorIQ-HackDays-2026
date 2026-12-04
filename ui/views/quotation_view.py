@@ -352,7 +352,7 @@ def render_quotation_view(
                         quoted_quantity=int(m_qty) if m_qty is not None else None,
                         min_order_quantity=int(m_moq) if m_moq is not None else None,
                         lead_time_weeks=int(m_lead) if m_lead is not None else None,
-                        payment_terms=m_pay,
+                        payment_terms=m_pay.strip() or None,
                         incoterms=Incoterm(m_inco),
                         freight_charges=(m_freight if m_freight > 0 else 0.0 if m_freight_zero_confirmed else None),
                         taxes_and_duties=(m_taxes if m_taxes > 0 else 0.0 if m_taxes_zero_confirmed else None),
