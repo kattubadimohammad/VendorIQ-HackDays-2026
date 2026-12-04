@@ -216,20 +216,22 @@ class QuotationService:
         if not rfq:
             raise DataValidationError(f"Referenced RFQ '{rfq_id}' does not exist.")
 
-        # Tag provenance as manual
-        now = datetime.now(timezone.utc)
-        for field_name in ("quoted_unit_price", "quoted_quantity", "lead_time_weeks", "payment_terms", "incoterms"):
+        # Manual entry records what the buyer keyed in; it does not independently
+        # verify supplier claims. Keep missing values out of the provenance map and
+        # require the separate review gate before marking supplied values confirmed.
+        for field_name in ("quoted_unit_price", "quoted_quantity", "min_order_quantity", "lead_time_weeks", "payment_terms", "incoterms"):
+            value = getattr(commercial_data, field_name, None)
+            if value is None or (isinstance(value, str) and not value.strip()):
+                continue
             commercial_data.provenance_map[field_name] = FieldExtractionProvenance(
                 field_name=field_name,
-                raw_value=str(getattr(commercial_data, field_name, "")),
+                raw_value=str(value),
                 source_file="Manual Buyer Input",
                 extraction_method=ExtractionMethod.MANUAL_ENTRY,
-                status=ExtractionFieldStatus.CONFIRMED,
-                confirmed_by=user_name,
-                confirmed_at=now,
-                confidence=1.0,
+                status=ExtractionFieldStatus.PENDING_CONFIRMATION,
+                confidence=None,
             )
-        commercial_data.critical_fields_confirmed = True
+        commercial_data.critical_fields_confirmed = False
         commercial_data.calculate_landed_cost()
 
         existing_quotes = self.repository.list_quotations_for_rfq(rfq_id)
@@ -344,7 +346,10 @@ class QuotationService:
         if confirmed_compliance:
             quotation.compliance = confirmed_compliance
 
-        for _, prov in quotation.commercial.provenance_map.items():
+        for field_name, prov in quotation.commercial.provenance_map.items():
+            field_value = getattr(confirmed_commercial, field_name, None)
+            if field_value is None or (isinstance(field_value, str) and not field_value.strip()):
+                continue
             prov.status = ExtractionFieldStatus.CONFIRMED
             prov.confirmed_by = user_name
             prov.confirmed_at = now
