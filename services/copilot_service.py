@@ -342,19 +342,21 @@ class AISourcingCopilot:
         top_candidates = self.recommend_candidates(brief=current_brief, top_k=3)
         runs = self.repository.list_scoring_runs_for_brief(current_brief.brief_id)
         evals = self.repository.list_evaluations_for_run(runs[0]["run_id"]) if runs else []
+        # Join supplier screening with the latest persisted quotation revision for this brief.
+        quotations = self.repository.list_quotations_for_brief(current_brief.brief_id, latest_only=True)
 
         db_name = os.path.basename(self.repository.db_path) or "database.sqlite"
 
         if self.is_online:
             try:
-                # Prepare grounded prompt
-                grounded_context = self._build_grounded_context(current_brief, suppliers, evals)
+                # Prepare grounded prompt from profiles, scorecards, and persisted quotations.
+                grounded_context = self._build_grounded_context(current_brief, suppliers, evals, quotations)
                 response_text = self._chat_with_gemini(message, grounded_context, history)
                 return CopilotQueryResponse(
                     assistant_message=response_text,
                     recommended_suppliers=top_candidates,
                     provenance=ProvenanceClassification.AI_ASSESSMENT,
-                    evidence_sources=[f"{db_name} (supplier_profiles, evaluations)"],
+                    evidence_sources=[f"{db_name} (supplier_profiles, evaluations, latest supplier_quotations)"],
                     grounded_record_count=len(suppliers),
                     model_used=self.model_name,
                 )
@@ -362,12 +364,12 @@ class AISourcingCopilot:
                 logger.warning(f"Gemini chat failed: {e}. Falling back to deterministic assistant.")
 
         # Deterministic offline chat response
-        fallback_msg = self._build_deterministic_chat_response(message, current_brief, suppliers, evals)
+        fallback_msg = self._build_deterministic_chat_response(message, current_brief, suppliers, evals, quotations)
         return CopilotQueryResponse(
             assistant_message=fallback_msg,
             recommended_suppliers=top_candidates,
             provenance=ProvenanceClassification.AI_ASSESSMENT,
-            evidence_sources=[f"{db_name} (Deterministic Grounding)"],
+            evidence_sources=[f"{db_name} (Deterministic Grounding: supplier_profiles, evaluations, latest supplier_quotations)"],
             grounded_record_count=len(suppliers),
             model_used="Deterministic Fallback (Offline Mode)",
         )
@@ -377,8 +379,9 @@ class AISourcingCopilot:
         brief: SourcingBrief,
         suppliers: List[SupplierProfile],
         evaluations: List[SupplierScore],
+        quotations: Optional[List[Any]] = None,
     ) -> str:
-        """Build compact grounded context from SQLite data for Gemini."""
+        """Build compact grounded context from supplier, evaluation, and quotation records."""
         lines = [
             f"ACTIVE BRIEF: {brief.title} (Category: Packaging and Containers Manufacturing, Target: India)",
             f"TOTAL EVALUATED CANDIDATES IN SQLITE: {len(suppliers)}",
@@ -398,6 +401,25 @@ class AISourcingCopilot:
                 f"Score: {evaluation.total_score:.1f}/100): {desc_snippet}"
             )
 
+        if quotations:
+            lines.append("\\nLATEST QUOTATIONS FOR THIS BRIEF (supplier-declared fields; not independent verification):")
+            for quote in quotations:
+                commercial = quote.commercial
+                compliance = quote.compliance
+                lines.append(
+                    f"- {quote.company_name} | quotation {quote.quotation_id} v{quote.version} | status {quote.status.value} "
+                    f"| price {commercial.quoted_unit_price:.4f} {commercial.quoted_currency}/unit "
+                    f"| quantity {commercial.quoted_quantity or 'not provided'} | MOQ {commercial.min_order_quantity or 'not provided'} "
+                    f"| lead time {commercial.lead_time_weeks or 'not provided'} weeks | Incoterms {commercial.incoterms.value} "
+                    f"| OTR {compliance.otr_value or 'not provided'} cc/m²/day (supplier-declared) "
+                    f"| TDS attached {compliance.has_tds_document} | standards {', '.join(compliance.test_standards_cited) or 'not provided'} "
+                    f"| freight {commercial.freight_charges if commercial.freight_charges is not None else 'not provided'} "
+                    f"| duties/taxes {commercial.taxes_and_duties if commercial.taxes_and_duties is not None else 'not provided'} "
+                    f"| landed-cost inputs complete {commercial.are_cost_inputs_complete}"
+                )
+            lines.append("Quotation values are supplier-declared unless independently supported by attached evidence. Workflow status is a recorded database status.")
+        else:
+            lines.append("\\nLATEST QUOTATIONS: No quotation records are persisted for this active brief.")
         audit_report = self.auditor.audit_records(suppliers)
         flagged_mismatches = audit_report.flagged_suppliers_for_review
         if flagged_mismatches:
@@ -444,8 +466,9 @@ class AISourcingCopilot:
         brief: SourcingBrief,
         suppliers: List[SupplierProfile],
         evaluations: List[SupplierScore],
+        quotations: Optional[List[Any]] = None,
     ) -> str:
-        """Build an offline answer using only the supplied supplier records and scores."""
+        """Build an offline answer using persisted supplier, score, and quotation records."""
         q_lower = query.lower()
         supplier_map = {s.supplier_id: s for s in suppliers}
         ranked = sorted(evaluations, key=lambda item: item.total_score, reverse=True)
@@ -478,15 +501,53 @@ class AISourcingCopilot:
             )
             lines.append("**Mandatory technical requirement review — OTR**")
             lines.append(threshold_text)
-            lines.append("**Supplier technical status from the active SQLite records:**")
+            quotation_by_supplier = {quote.supplier_id: quote for quote in (quotations or [])}
+            lines.append("**Supplier technical status from the latest persisted quotation records:**")
+            if not quotations:
+                lines.append("- No quotation records are persisted for this active brief; technical status is NOT ASSESSED for all suppliers.")
             for supplier in suppliers:
+                quote = quotation_by_supplier.get(supplier.supplier_id)
+                if quote is None:
+                    lines.append(f"- **{supplier.company_name}: NOT ASSESSED.** No quotation-level OTR value is recorded for this supplier in the active brief.")
+                    continue
+                raw_otr = quote.compliance.otr_value
+                numeric_match = re.search(r"\\d+(?:\\.\\d+)?", str(raw_otr or ""))
+                if numeric_match and threshold_match:
+                    value = float(numeric_match.group(0))
+                    limit = float(threshold_match.group(2))
+                    inclusive = threshold_match.group(1).lower() in ("<=", "≤", "less than or equal to", "at most")
+                    meets_limit = value <= limit if inclusive else value < limit
+                    technical_result = "WITHIN SUPPLIER-DECLARED LIMIT" if meets_limit else "FAILS MANDATORY LIMIT"
+                    if quote.status.value == "REJECTED":
+                        technical_result = "REJECTED — " + technical_result
+                else:
+                    technical_result = "NOT ASSESSED — OTR value or numeric brief threshold unavailable"
                 lines.append(
-                    f"- **{supplier.company_name}: NOT ASSESSED.** No persisted supplier OTR quotation value or independently verified OTR test report is available in the supplier profile records."
+                    f"- **{supplier.company_name}: {technical_result}.** Quotation {quote.quotation_id} v{quote.version}, "
+                    f"status {quote.status.value}; supplier-declared OTR: {raw_otr or 'not provided'} cc/m²/day."
+                )
+                commercial = quote.commercial
+                missing_costs = []
+                if not commercial.is_freight_included and commercial.freight_charges is None:
+                    missing_costs.append("freight")
+                if not commercial.is_tax_included and commercial.taxes_and_duties is None:
+                    missing_costs.append("duties/taxes")
+                lines.append(
+                    f"  - TDS attached: {'Yes' if quote.compliance.has_tds_document else 'No'}; "
+                    f"standards cited: {', '.join(quote.compliance.test_standards_cited) or 'not provided'}."
+                )
+                lines.append(
+                    f"  - Commercial: {commercial.quoted_unit_price:.4f} {commercial.quoted_currency}/unit; "
+                    f"quantity {commercial.quoted_quantity or 'not provided'}; MOQ {commercial.min_order_quantity or 'not provided'}; "
+                    f"lead time {commercial.lead_time_weeks or 'not provided'} weeks; Incoterms {commercial.incoterms.value}; "
+                    f"landed-cost inputs {'complete' if commercial.are_cost_inputs_complete else 'incomplete'}"
+                    + (f" (missing {', '.join(missing_costs)})" if missing_costs else "") + "."
                 )
             lines.append(
-                "The offline Copilot cannot classify a supplier as passing or failing without a quotation/evidence record containing the supplier's OTR result and test method. Directory scores cannot establish technical compliance. Do not infer values from demo scenario reference files that have not been ingested. Request a TDS and applicable laboratory report (for example, ASTM D3985 where appropriate), then require buyer review."
-            )
-            return "\n".join(lines)
+                "Supplier-declared OTR values are not independent proof of compliance. A value within the limit is only a preliminary claim-level screen. "
+                "Review an authentic TDS and applicable laboratory report (for example, ASTM D3985 where appropriate), confirm test conditions and product structure, "
+                "and complete buyer/facility verification before award. A rejected quotation remains ineligible unless a new reviewed quotation revision is submitted."
+            )            return "\n".join(lines)
 
         # Handle explicit multi-supplier comparisons before broad topic keywords.
         comparison_intent = any(term in q_lower for term in ("compare", "comparison", "strongest sourcing fit", "which supplier"))
