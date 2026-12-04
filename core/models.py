@@ -1069,15 +1069,17 @@ class QuotationCommercialData(BaseModel):
         self.target_currency = target_currency
         self.fx_rate_applied = fx_record
 
-        # Determine if cost components are complete
-        # Complete if DDP (everything bundled), or both freight and tax are either bundled or explicitly quantified
+        # Quantity is required to allocate separately quoted charges per unit.
+        quantity_known = self.quoted_quantity is not None and self.quoted_quantity > 0
         freight_known = self.is_freight_included or (self.incoterms == Incoterm.DDP) or (self.freight_charges is not None)
         tax_known = self.is_tax_included or (self.incoterms == Incoterm.DDP) or (self.taxes_and_duties is not None)
 
-        if not (freight_known and tax_known):
+        if not (quantity_known and freight_known and tax_known):
             self.are_cost_inputs_complete = False
             self.estimated_landed_unit_cost_target_curr = None
             missing = []
+            if not quantity_known:
+                missing.append("Quoted quantity (required to allocate per-unit charges)")
             if not freight_known:
                 missing.append(f"Freight charges (required for {self.incoterms.value})")
             if not tax_known:
