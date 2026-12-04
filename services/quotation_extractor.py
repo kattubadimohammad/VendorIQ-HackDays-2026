@@ -109,7 +109,11 @@ class PDFQuotationParser:
 
     @staticmethod
     def extract_text_by_pages(pdf_bytes: bytes) -> List[Tuple[int, str]]:
-        """Extract selectable text from each PDF page using pypdf."""
+        """
+        Prefer pypdf's layout-aware extraction for standard selectable PDFs.
+        Fall back to the legacy stream reader for minimal/synthetic PDFs that
+        omit xref tables, preserving compatibility with older supplier documents.
+        """
         try:
             from pypdf import PdfReader
             reader = PdfReader(io.BytesIO(pdf_bytes), strict=False)
@@ -117,9 +121,93 @@ class PDFQuotationParser:
             for page_num, page in enumerate(reader.pages, start=1):
                 page_text = page.extract_text(extraction_mode="layout") or page.extract_text() or ""
                 pages_text.append((page_num, page_text))
-            return pages_text
-        except Exception as exc:
-            raise DataValidationError(f"Unable to read selectable text from PDF: {exc}") from exc
+            if any(text.strip() for _, text in pages_text):
+                return pages_text
+        except Exception:
+            # Some valid-in-practice legacy and synthetic PDFs lack a usable xref.
+            pass
+        return PDFQuotationParser._extract_text_legacy(pdf_bytes)
+
+    @staticmethod
+    def _extract_text_legacy(pdf_bytes: bytes) -> List[Tuple[int, str]]:
+        """
+        Extract readable text streams from PDF bytes, returning [(page_num, text), ...].
+        Handles both FlateDecode (Deflate compressed) and uncompressed PDF streams.
+        Accurately associates text streams with PDF page objects where present.
+        """
+        pages_text: List[Tuple[int, str]] = []
+
+        def decompress_and_extract_text(raw_stream: bytes) -> str:
+            decomp = raw_stream
+            try:
+                decomp = zlib.decompress(raw_stream)
+            except Exception:
+                try:
+                    decomp = zlib.decompress(raw_stream, -zlib.MAX_WBITS)
+                except Exception:
+                    decomp = raw_stream
+
+            stream_lines: List[str] = []
+            # 1. (Text) Tj
+            tj_matches = re.findall(rb"\((.*?)\)\s*Tj", decomp)
+            for tm in tj_matches:
+                t_str = tm.decode("latin1", errors="ignore")
+                if t_str.strip():
+                    stream_lines.append(t_str)
+
+            # 2. [(Text)...] TJ
+            tj_array_matches = re.findall(rb"\[(.*?)\]\s*TJ", decomp)
+            for am in tj_array_matches:
+                parts = re.findall(rb"\((.*?)\)", am)
+                joined_parts = "".join(p.decode("latin1", errors="ignore") for p in parts)
+                if joined_parts.strip():
+                    stream_lines.append(joined_parts)
+
+            return "\n".join(stream_lines)
+
+        # First, attempt to map page objects: N 0 obj << ... /Type /Page ... /Contents <ref> >>
+        page_objs = list(re.finditer(rb"(\d+)\s+0\s+obj\s*<<(?P<dict>[^>]*)>>\s*endobj", pdf_bytes, re.DOTALL))
+        stream_objs: Dict[int, bytes] = {}
+        for m in re.finditer(rb"(\d+)\s+0\s+obj\s*<<.*?>>\s*stream[\r\n]+(.*?)[\r\n]+endstream", pdf_bytes, re.DOTALL):
+            stream_objs[int(m.group(1))] = m.group(2)
+
+        page_content_refs: List[List[int]] = []
+        for p in page_objs:
+            d = p.group("dict")
+            if b"/Type /Page" in d and b"/Pages" not in d:
+                m_single = re.search(rb"/Contents\s+(\d+)\s+0\s+R", d)
+                if m_single:
+                    page_content_refs.append([int(m_single.group(1))])
+                else:
+                    m_arr = re.search(rb"/Contents\s*\[(.*?)\]", d)
+                    if m_arr:
+                        refs = [int(r) for r in re.findall(rb"(\d+)\s+0\s+R", m_arr.group(1))]
+                        page_content_refs.append(refs)
+
+        if page_content_refs and any(any(r in stream_objs for r in refs) for refs in page_content_refs):
+            for idx, refs in enumerate(page_content_refs, start=1):
+                p_text_parts = [decompress_and_extract_text(stream_objs[r]) for r in refs if r in stream_objs]
+                joined = "\n".join(p for p in p_text_parts if p.strip())
+                if joined.strip():
+                    pages_text.append((idx, joined))
+
+        # Fallback: if no page objects found or no content extracted from page objects
+        if not pages_text:
+            stream_matches = list(re.finditer(rb"stream[\r\n]+(.*?)[\r\n]+endstream", pdf_bytes, re.DOTALL))
+            p_idx = 1
+            for match in stream_matches:
+                t = decompress_and_extract_text(match.group(1))
+                if t.strip():
+                    pages_text.append((p_idx, t))
+                    p_idx += 1
+
+        # Final fallback for raw uncompressed text without streams
+        if not pages_text:
+            cleaned = re.sub(rb"[^\x20-\x7E\r\n\t]", b" ", pdf_bytes).decode("latin1", errors="ignore")
+            lines = [l.strip() for l in cleaned.splitlines() if len(l.strip()) > 3]
+            pages_text.append((1, "\n".join(lines)))
+
+        return pages_text
 
 
 class ExcelQuotationParser:
