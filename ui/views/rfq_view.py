@@ -297,6 +297,25 @@ def render_rfq_view(
 
             for rfq in filtered_rfqs:
                 with st.expander(f"📦 {rfq.title} [{rfq.status.value}] – Ref: {rfq.buyer_info.rfq_reference}", expanded=(rfq.status == RFQStatus.PENDING_APPROVAL)):
+                    # Surface quotation-level technical disqualifications before a buyer
+                    # attempts a lifecycle transition. The repository guard remains the
+                    # authoritative enforcement point.
+                    latest_quote = service.repository.get_latest_quotation_for_rfq(rfq.rfq_id)
+                    technical_failures = []
+                    if latest_quote:
+                        technical_failures = [
+                            str(reason).strip()
+                            for reason in latest_quote.compliance.disqualification_reasons
+                            if str(reason).strip()
+                        ]
+                    if technical_failures:
+                        st.error(
+                            "**TECHNICAL DISQUALIFICATION — RFQ progression blocked.** "
+                            "A revised quotation must be received and reviewed before this RFQ "
+                            "can enter formal review, approval, or manual dispatch."
+                        )
+                        for reason in technical_failures:
+                            st.write(f"• {reason}")
                     c_card1, c_card2, c_card3 = st.columns(3)
                     c_card1.write(f"**Supplier:** {rfq.supplier.company_name}")
                     c_card1.write(f"**Domain:** `{rfq.supplier.domain}`")
