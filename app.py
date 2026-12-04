@@ -10,6 +10,24 @@ import os
 import sys
 import importlib
 
+
+def _configure_cloud_demo_from_secrets() -> None:
+    """Enable an isolated synthetic demo only when explicitly opted in via Cloud secrets."""
+    try:
+        enabled = str(st.secrets.get("VENDORIQ_CLOUD_DEMO_MODE", "false")).strip().lower()
+    except Exception:
+        enabled = "false"
+
+    if enabled in {"1", "true", "yes"}:
+        # Cloud demo mode must never inherit online credentials or a production DB path.
+        os.environ["APP_MODE"] = "OFFLINE"
+        os.environ["VENDORIQ_DB_PATH"] = "data/vendoriq_cloud_demo.sqlite"
+        os.environ["VENDORIQ_CLOUD_DEMO_MODE"] = "true"
+
+
+# Apply deployment settings before importing modules that construct Settings.
+_configure_cloud_demo_from_secrets()
+
 # Ensure project root is in sys.path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -68,6 +86,13 @@ def main():
         layout="wide",
         initial_sidebar_state="expanded",
     )
+
+    if os.environ.get("VENDORIQ_CLOUD_DEMO_MODE") == "true":
+        from cloud_demo import ensure_cloud_demo_database
+
+        seed_status = ensure_cloud_demo_database(settings.effective_database_path)
+        if seed_status == "created":
+            st.info("Synthetic cloud demo data initialized. All supplier profiles are fictional.")
 
     service = get_service()
     # Provision missing tables before the first repository query. init_db uses
