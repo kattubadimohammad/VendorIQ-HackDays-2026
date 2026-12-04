@@ -1109,8 +1109,17 @@ class QuotationDataExtractor:
             if cert.lower() in text_lower:
                 certs.append(cert)
 
-        # TDS attachment
-        has_tds = ("technical data sheet" in text_lower or "tds attached" in text_lower or "test certificate" in text_lower or "laboratory report" in text_lower)
+        # TDS / laboratory evidence must be explicitly stated as present.
+        # A report mention such as "Not provided" is not proof of attachment.
+        document_terms = ("technical data sheet", "tds", "test certificate", "laboratory report")
+        positive_terms = ("attached", "provided", "included", "enclosed", "submitted", "available", "yes")
+        negative_terms = ("not", "no", "without", "unavailable", "missing", "none")
+        has_tds = any(
+            any(term in line for term in document_terms)
+            and any(term in line for term in positive_terms)
+            and not any(term in line for term in negative_terms)
+            for line in text_lower.splitlines()
+        )
 
         # Mandatory requirements check (barrier requirement)
         has_barrier = otr is not None
