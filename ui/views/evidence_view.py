@@ -44,6 +44,10 @@ def render_evidence_view(
 
     if not suppliers:
         st.info("No supplier profiles are available yet. Add or discover suppliers to begin evidence verification.")
+        render_next_step_guidance(
+            "🔍 Supplier Discovery",
+            "Discover or load supplier profiles first, then return here to inspect evidence tiers and checklists.",
+        )
         return
 
     # Initialize evidence service and auditor
@@ -126,7 +130,10 @@ def render_evidence_view(
             options=list(supp_map.keys()),
             index=0,
         )
-        selected_supp = supp_map[selected_label]
+        selected_supp = supp_map.get(selected_label) if selected_label else None
+        if selected_supp is None:
+            st.info("No supplier profile is currently selected for detailed evidence audit.")
+            return
         supp_audit_item = audit_by_id.get(selected_supp.supplier_id)
 
         # Domain mismatch alert if flagged

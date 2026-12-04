@@ -107,6 +107,10 @@ def render_quotation_view(
 
     if not suppliers:
         st.info("No supplier profiles are available yet. Add or discover suppliers before creating or analyzing quotations.")
+        render_next_step_guidance(
+            "🔍 Supplier Discovery",
+            "Discover or load supplier profiles first, then prepare RFQs and ingest supplier quotations here.",
+        )
         return
 
     # Active Project Brief selector
@@ -122,14 +126,18 @@ def render_quotation_view(
 
     col_b1, col_b2 = st.columns([3, 1])
     with col_b1:
-        selected_brief_label = st.selectbox(
-            "Active Sourcing Project",
-            options=brief_options,
-            index=default_idx,
-            help="Select the sourcing brief to associate with quotation evaluation.",
-        )
-        selected_brief_id = selected_brief_label.split(" – ")[0]
-        active_brief = brief_map.get(selected_brief_id, brief)
+        if brief_options:
+            selected_brief_label = st.selectbox(
+                "Active Sourcing Project",
+                options=brief_options,
+                index=default_idx,
+                help="Select the sourcing brief to associate with quotation evaluation.",
+            )
+            selected_brief_id = selected_brief_label.split(" – ")[0] if selected_brief_label else brief.brief_id
+            active_brief = brief_map.get(selected_brief_id, brief)
+        else:
+            st.info(f"Active Sourcing Project: {brief.brief_id} – {brief.title}")
+            active_brief = brief
     with col_b2:
         st.metric("Buyer Organization", active_brief.buyer_organization or "Enterprise Procurement")
 
