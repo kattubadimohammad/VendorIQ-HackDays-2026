@@ -883,7 +883,13 @@ def render_quotation_view(
                     token in f"{active_brief.title} {active_brief.description}".lower()
                     for token in ("barrier", "evoh", "alu foil", "high barrier")
                 )
-                award_evidence_ready = not barrier_brief or award_candidate.compliance.has_tds_document
+                award_evidence_ready = (
+                    not barrier_brief
+                    or (
+                        award_candidate.compliance.has_tds_document
+                        and award_candidate.compliance.has_independent_lab_report
+                    )
+                )
                 commercial_inputs_ready = all((
                     award_candidate.commercial.quoted_quantity is not None,
                     award_candidate.commercial.min_order_quantity is not None,
@@ -898,11 +904,15 @@ def render_quotation_view(
                         "🚫 Award blocked by mandatory technical requirements: "
                         + "; ".join(award_failures)
                     )
-                if award_eligible and not award_evidence_ready:
+                if award_eligible and barrier_brief and not award_candidate.compliance.has_tds_document:
                     st.error(
-                        "🚫 Award blocked: an authentic TDS and supporting laboratory evidence must be received and reviewed for barrier-performance claims."
+                        "🚫 Award blocked: attach and review an authentic Technical Data Sheet (TDS) for the barrier-performance claims."
                     )
-                elif "unverified" in award_technical_notes.lower() or not award_candidate.compliance.has_tds_document:
+                elif award_eligible and barrier_brief and not award_candidate.compliance.has_independent_lab_report:
+                    st.error(
+                        "🚫 Award blocked: attach and human-review an independent laboratory report covering the required OTR/WVTR metrics, test method, and test conditions."
+                    )
+                if "unverified" in award_technical_notes.lower() or not award_candidate.compliance.has_tds_document or (barrier_brief and not award_candidate.compliance.has_independent_lab_report):
                     st.warning(
                         "⚠️ Technical claims are not independently verified. Obtain authentic TDS and accredited laboratory evidence before contract award."
                     )
